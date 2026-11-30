@@ -16,7 +16,9 @@ export async function openPrivateDocument(endpoint:string,token:string,filename=
     } else {
       // Existing database/local documents remain compatible.
       const url=URL.createObjectURL(await response.blob());
-      if(!tab.closed)tab.location.replace(url);
+      if((response.headers.get('content-disposition')??'').startsWith('attachment;')){
+        const link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();if(!tab.closed)tab.close();
+      }else if(!tab.closed)tab.location.replace(url);
       window.setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
   } catch(error) {

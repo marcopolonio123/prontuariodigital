@@ -2,11 +2,12 @@ import {withManagedQuota} from './storage-quota.js';
 import {randomUUID,createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {S3Client,PutObjectCommand,GetObjectCommand,DeleteObjectCommand,HeadBucketCommand} from '@aws-sdk/client-s3';
+import {S3Client,PutObjectCommand,GetObjectCommand,DeleteObjectCommand,HeadBucketCommand,HeadObjectCommand} from '@aws-sdk/client-s3';
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 import type {Response} from 'express';
 import type {Prisma} from '@prisma/client';
 import prisma from './db.js';
+import {personalFolderKey} from './personal-storage-paths.js';
 export type StoredReference={storageProvider?:string|null;storageBucket?:string|null;objectKey?:string|null;content?:Uint8Array|null};
 type FileInput={filename:string;mimeType:string;sizeBytes:number;sha256:string;content:Buffer};
 export function objectStorageEnabled(){return process.env.DOCUMENT_STORAGE_MODE==='s3';}
@@ -28,6 +29,22 @@ export async function putPrivateObject(prefix:string,content:Buffer,mimeType:str
  finally{client.destroy();}
  return {storageProvider:'s3',storageBucket:bucket,objectKey:key};
 }
+// Exact, conditional writes are exclusive to the personal namespace. Never overwrite a destination.
+export async function putNamedPersonalObject(key:string,content:Buffer,mimeType:string){
+ if(!key.startsWith('storage/contas/'))throw Error('Destino pessoal inválido.');
+ const marker=key.endsWith('/');validKey(marker?key.slice(0,-1):key);
+ const {client,bucket}=connection();
+ try{
+  if(marker){try{const existing=await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));if(existing.ContentLength===0)return {storageProvider:'s3',storageBucket:bucket,objectKey:key};throw Error('Objeto inesperado no caminho da pasta.');}catch(error){if((error as any)?.$metadata?.httpStatusCode!==404)throw error;}}
+  await client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:content,ContentLength:content.length,ContentType:mimeType,IfNoneMatch:'*',CacheControl:'private, no-store',Metadata:{sha256:hash(content)}}));
+  const check=await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));
+  if(check.ContentLength!==content.length||check.Metadata?.sha256!==hash(content))throw Error('Não foi possível validar o arquivo armazenado.');
+  const downloaded=await client.send(new GetObjectCommand({Bucket:bucket,Key:key}));
+  if(!downloaded.Body||hash(await downloaded.Body.transformToByteArray())!==hash(content))throw Error('A cópia armazenada não passou na verificação de integridade.');
+  return {storageProvider:'s3',storageBucket:bucket,objectKey:key};
+ }finally{client.destroy();}
+}
+export function personalStorageBucket(){const bucket=process.env.DOCUMENT_STORAGE_BUCKET;if(!bucket)throw Error('Bucket não configurado.');return bucket;}
 export async function readPrivateObject(ref:StoredReference){
  if(ref.storageProvider!=='s3'||!ref.storageBucket||!ref.objectKey)throw Error('Referência de documento incompleta.');
  const {client}=connection();try{const result=await client.send(new GetObjectCommand({Bucket:ref.storageBucket,Key:validKey(ref.objectKey)}));if(!result.Body)throw Error('Arquivo não encontrado.');return Buffer.from(await result.Body.transformToByteArray());}finally{client.destroy();}
@@ -65,11 +82,20 @@ export async function cleanupStoredFiles(){
  if(!objectStorageEnabled()||cleaning)return;
  const {client}=connection();cleaning=true;
  try{const jobs=await prisma.storageDeletion.findMany({where:{nextAttemptAt:{lte:new Date()}},orderBy:{nextAttemptAt:'asc'},take:25});
- for(const job of jobs){try{
-  // Object keys are immutable and never reused. Retain anything still referenced.
-  const linked=await Promise.all([prisma.userIdentityDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),prisma.patientIdentityDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),prisma.professionalVerificationDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),prisma.tutorDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),prisma.clinicalDocument.count({where:{objectKey:job.objectKey}}),prisma.storageFile.count({where:{objectKey:job.objectKey,storageBucket:job.bucket}})]);
-  if(linked.some(Boolean))continue;
-  await client.send(new DeleteObjectCommand({Bucket:job.bucket,Key:validKey(job.objectKey)}));await prisma.storageDeletion.deleteMany({where:{id:job.id}});
+ for(const job of jobs){try{await prisma.$transaction(async tx=>{
+  if(job.objectKey.startsWith('storage/contas/'))await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'personal-storage:'+job.objectKey.split('/')[2]},0))`;
+  const current=await tx.storageDeletion.findUnique({where:{id:job.id}});if(!current)return;
+  // Personal paths can be reused. Serialize cleanup with personal writes and recheck live references.
+  const linked=await Promise.all([tx.userIdentityDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),tx.patientIdentityDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),tx.professionalVerificationDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),tx.tutorDocument.count({where:{storageBucket:job.bucket,objectKey:job.objectKey}}),tx.clinicalDocument.count({where:{objectKey:job.objectKey}}),tx.storageFile.count({where:{objectKey:job.objectKey,storageBucket:job.bucket}})]);
+  let liveFolder=false;
+  if(job.objectKey.startsWith('storage/contas/')&&job.objectKey.endsWith('/')&&job.bucket===process.env.DOCUMENT_STORAGE_BUCKET){
+   const accountId=job.objectKey.split('/')[2],folders=await tx.storageFolder.findMany({where:{accountId}});
+   liveFolder=folders.some(f=>personalFolderKey(accountId,f.id,folders)===job.objectKey);
+  }
+  if(linked.some(Boolean)||liveFolder){await tx.storageDeletion.deleteMany({where:{id:job.id}});return;}
+  const key=job.objectKey.endsWith('/')?validKey(job.objectKey.slice(0,-1))+'/':validKey(job.objectKey);
+  await client.send(new DeleteObjectCommand({Bucket:job.bucket,Key:key}));await tx.storageDeletion.deleteMany({where:{id:job.id}});
+ },{timeout:30000});
  }catch{await prisma.storageDeletion.updateMany({where:{id:job.id},data:{attempts:{increment:1},nextAttemptAt:new Date(Date.now()+Math.min(86400000,60000*2**Math.min(job.attempts,10)))}});}
  }}finally{client.destroy();cleaning=false;}
 }
