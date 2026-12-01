@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import jwt from 'jsonwebtoken';
 if(process.env.NODE_ENV!=='test')throw Error('Use apenas banco de teste isolado.');
-const objects=new Map();let failPut=false;
-const mock=createServer(async(req,res)=>{const u=new URL(req.url,'http://fixture'),key=decodeURIComponent(u.pathname);if(!req.headers.authorization&&!u.searchParams.has('X-Amz-Signature')){res.writeHead(403);res.end();return;}if(req.method==='PUT'){if(failPut){res.writeHead(503);res.end('<Error><Code>ServiceUnavailable</Code></Error>');return;}const chunks=[];for await(const c of req)chunks.push(c);objects.set(key,Buffer.concat(chunks));res.setHeader('ETag','"fixture"');res.end();return;}if(req.method==='DELETE'){objects.delete(key);res.writeHead(204);res.end();return;}if(req.method==='GET'&&objects.has(key)){res.end(objects.get(key));return;}res.writeHead(404);res.end();});
+const objects=new Map(),metadata=new Map();let failPut=false,failKey='';
+const mock=createServer(async(req,res)=>{const u=new URL(req.url,'http://fixture'),key=decodeURIComponent(u.pathname);
+ if(!req.headers.authorization&&!u.searchParams.has('X-Amz-Signature')){res.writeHead(403);res.end();return;}
+ if(req.method==='HEAD'&&objects.has(key)){res.setHeader('Content-Length',objects.get(key).length);res.setHeader('x-amz-meta-sha256',metadata.get(key)??'');res.end();return;}
+ if(req.method==='PUT'){
+  if(failPut||key===failKey){res.writeHead(503);res.end('<Error><Code>ServiceUnavailable</Code></Error>');return;}
+  if(req.headers['if-none-match']==='*'&&objects.has(key)){res.writeHead(412);res.end('<Error><Code>PreconditionFailed</Code></Error>');return;}
+  const chunks=[];for await(const c of req)chunks.push(c);objects.set(key,Buffer.concat(chunks));metadata.set(key,req.headers['x-amz-meta-sha256']);res.setHeader('ETag','"fixture"');res.end();return;
+ }
+ if(req.method==='DELETE'){objects.delete(key);metadata.delete(key);res.writeHead(204);res.end();return;}
+ if(req.method==='GET'&&objects.has(key)){res.end(objects.get(key));return;}res.writeHead(404);res.end();});
 await new Promise(r=>mock.listen(0,'127.0.0.1',r));
 Object.assign(process.env,{PORT:'8800',DOCUMENT_STORAGE_MODE:'s3',DOCUMENT_STORAGE_BUCKET:'vault-fixtures',DOCUMENT_STORAGE_REGION:'us-east-1',DOCUMENT_STORAGE_ENDPOINT:`http://127.0.0.1:${mock.address().port}`,DOCUMENT_STORAGE_ACCESS_KEY_ID:'fixture-key',DOCUMENT_STORAGE_SECRET_ACCESS_KEY:'fixture-secret'});
 await import('../dist/index.js');const {prisma:db}=await import('../dist/db.js');const {reserveStorage,releaseStorageReservation,withManagedQuota,quotaTransaction}=await import('../dist/storage-quota.js');const {cleanupStoredFiles}=await import('../dist/document-storage.js');
@@ -28,7 +38,7 @@ try{
 
  assert.equal((await send(a,'fora.pdf',Buffer.from('%PDF-fixture'),foreignFolder.id)).status,404);
  let upload=await send(a,'Contrato.pdf',Buffer.from('%PDF-fixture'),folder.id);assert.equal(upload.status,201);let file=upload.body;
- assert(!('objectKey' in file));let stored=await db.storageFile.findUnique({where:{id:file.id}});assert(stored.objectKey.startsWith(`storage/contas/${a.id}/arquivos/`));assert(!stored.objectKey.startsWith('pacientes/'));assert.equal(stored.accountId,a.id);
+ assert(!('objectKey' in file));let stored=await db.storageFile.findUnique({where:{id:file.id}});assert.equal(stored.objectKey,`storage/contas/${a.id}/Meu HD/Contratos/Contrato.pdf`);assert(!stored.objectKey.startsWith('pacientes/'));assert.equal(stored.accountId,a.id);
  assert.equal((await call('/storage/summary',a)).body.usedBytes,stored.sizeBytes);assert.equal((await call('/storage/files',b)).body.total,0);
  assert.equal((await call('/storage/files/'+file.id+'/download',b)).status,404);assert.equal((await call('/storage/files/'+file.id,b,undefined,'DELETE')).status,404);
  assert.equal((await call('/storage/files/'+file.id,b,{...file,folderId:null,name:'Ataque',expectedUpdatedAt:file.updatedAt},'PUT')).status,409);
@@ -39,8 +49,55 @@ try{
  assert.equal((await call('/storage/files/'+file.id,a,{name:'Contrato revisado.pdf',notes:'documento pessoal',folderId:null,expectedUpdatedAt:file.updatedAt},'PUT')).status,200);
  assert.equal((await call('/storage/files/'+file.id,a,{name:'Versão antiga',notes:'',folderId:null,expectedUpdatedAt:file.updatedAt},'PUT')).status,409);
  assert.equal((await call('/storage/folders/'+folder.id,a,undefined,'DELETE')).status,200);
- const personalUrl=await fetch(base+'/storage/files/'+file.id+'/download',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'},redirect:'error'});assert.equal(personalUrl.status,200);const link=await personalUrl.json();assert.equal(link.expiresIn,120);assert.equal(await(await fetch(link.url)).text(),'%PDF-fixture');
- const forced=await fetch(base+'/storage/files/'+file.id+'/download?download=1',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'}});assert(new URL((await forced.json()).url).searchParams.get('response-content-disposition').startsWith('attachment;'));
+ stored=await db.storageFile.findUnique({where:{id:file.id}});assert.equal(stored.objectKey,`storage/contas/${a.id}/Meu HD/Contrato revisado.pdf`);
+ const personalUrl=await fetch(base+'/storage/files/'+file.id+'/download',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'},redirect:'error'});assert.equal(personalUrl.status,200);assert.equal(await personalUrl.text(),'%PDF-fixture');assert.equal(personalUrl.headers.get('cache-control'),'private, no-store');assert(personalUrl.headers.get('content-disposition').startsWith('inline;'));
+ const forced=await fetch(base+'/storage/files/'+file.id+'/download?download=1',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'}});assert(forced.headers.get('content-disposition').startsWith('attachment;'));assert.equal(await forced.text(),'%PDF-fixture');
+ // Nested folders, Unicode names, duplicate rejection and rollback on a failed tree copy.
+ const tree=(await call('/storage/folders',a,{name:'Pasta original'})).body;
+ const branch=(await call('/storage/folders',a,{name:'Receitas médicas',parentId:tree.id})).body;
+ assert(objects.has(`/vault-fixtures/storage/contas/${a.id}/Meu HD/Pasta original/Receitas médicas/`));
+ const unicode=await send(a,'prescrição ação.txt',Buffer.from('conteúdo preservado'),branch.id,'text/plain');assert.equal(unicode.status,201);assert.equal(unicode.body.name,'prescrição ação.txt');
+ assert.equal((await send(a,'prescrição ação.txt',Buffer.from('não sobrescrever'),branch.id,'text/plain')).status,409);
+ const another=await send(a,'segundo.txt',Buffer.from('segundo original'),branch.id,'text/plain');assert.equal(another.status,201);
+ const originalKeys=(await db.storageFile.findMany({where:{folderId:branch.id}})).map(f=>f.objectKey);
+ failKey=`/vault-fixtures/storage/contas/${a.id}/Meu HD/Pasta nova/Receitas médicas/segundo.txt`;
+ assert.equal((await call('/storage/folders/'+tree.id,a,{name:'Pasta nova',expectedUpdatedAt:tree.updatedAt},'PUT')).status,503);failKey='';
+ assert.equal((await db.storageFolder.findUnique({where:{id:tree.id}})).name,'Pasta original');
+ assert.deepEqual((await db.storageFile.findMany({where:{folderId:branch.id}})).map(f=>f.objectKey),originalKeys);
+ for(const key of originalKeys)assert(objects.has('/vault-fixtures/'+key));
+ // Staged copies are durably queued; cleanup never removes any referenced original.
+ await db.storageDeletion.updateMany({where:{bucket:'vault-fixtures'},data:{nextAttemptAt:new Date(0)}});await cleanupStoredFiles();
+ for(const key of originalKeys)assert(objects.has('/vault-fixtures/'+key));
+ assert.equal((await call('/storage/folders/'+tree.id,a,{name:'Pasta nova',expectedUpdatedAt:tree.updatedAt},'PUT')).status,200);
+ await cleanupStoredFiles();
+ const movedUnicode=await db.storageFile.findUnique({where:{id:unicode.body.id}});
+ assert.equal(movedUnicode.objectKey,`storage/contas/${a.id}/Meu HD/Pasta nova/Receitas médicas/prescrição ação.txt`);
+ assert.equal(objects.get('/vault-fixtures/'+movedUnicode.objectKey).toString(),'conteúdo preservado');
+ for(const key of originalKeys)assert(!objects.has('/vault-fixtures/'+key));
+ for(const f of [unicode.body,another.body])assert.equal((await call('/storage/files/'+f.id,a,undefined,'DELETE')).status,200);
+ assert.equal((await call('/storage/folders/'+branch.id,a,undefined,'DELETE')).status,200);
+ assert.equal((await call('/storage/folders/'+tree.id,a,undefined,'DELETE')).status,200);
+ await cleanupStoredFiles();
+ const externalKey=`storage/contas/${a.id}/Meu HD/externo.txt`;objects.set('/vault-fixtures/'+externalKey,Buffer.from('existing outside index'));
+ assert.equal((await send(a,'externo.txt',Buffer.from('cannot replace'),'','text/plain')).status,409);
+ assert.equal(await db.storageDeletion.count({where:{bucket:'vault-fixtures',objectKey:externalKey}}),0);await cleanupStoredFiles();assert.equal(objects.get('/vault-fixtures/'+externalKey).toString(),'existing outside index');
+ // Explicit migration preserves legacy content, is dry-run by default, and can be repeated.
+ const legacyKey=`storage/contas/${a.id}/arquivos/legacy-fixture`,legacyBytes=Buffer.from('legacy preserved');
+ objects.set('/vault-fixtures/'+legacyKey,legacyBytes);
+ const {hash}=await import('../dist/document-storage.js');
+ const legacy=await db.storageFile.create({data:{accountId:a.id,name:'legado.txt',mimeType:'application/octet-stream',sizeBytes:legacyBytes.length,sha256:hash(legacyBytes),objectKey:legacyKey,storageBucket:'vault-fixtures'}});
+ await db.storageAccount.update({where:{userId:a.id},data:{usedBytes:{increment:legacyBytes.length}}});
+ const migrate=apply=>new Promise((resolve,reject)=>{const child=spawn(process.execPath,[new URL('./migrate-personal-storage-paths.mjs',import.meta.url).pathname,...(apply?['--apply']:[])],{env:process.env,stdio:['ignore','pipe','pipe']});let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);child.on('exit',code=>code===0?resolve(output):reject(Error(output)));});
+ assert((await migrate(false)).includes('dry-run'));assert.equal((await db.storageFile.findUnique({where:{id:legacy.id}})).objectKey,legacyKey);
+ await migrate(true);await migrate(true);
+ const migrated=await db.storageFile.findUnique({where:{id:legacy.id}});assert.equal(migrated.objectKey,`storage/contas/${a.id}/Meu HD/legado.txt`);assert.equal(objects.get('/vault-fixtures/'+migrated.objectKey).toString(),'legacy preserved');
+ assert(objects.has('/vault-fixtures/'+legacyKey));await cleanupStoredFiles();assert(!objects.has('/vault-fixtures/'+legacyKey));
+ assert.equal((await call('/storage/files/'+legacy.id,a,undefined,'DELETE')).status,200);await cleanupStoredFiles();
+ const foreignFile=await send(b,'exclusivo.txt',Buffer.from('somente dono'),'','text/plain');assert.equal(foreignFile.status,201);
+ // a is an app administrator: administrative status still grants no personal-file access.
+ assert.equal((await call('/storage/files/'+foreignFile.body.id+'/download',a)).status,404);
+ assert.equal((await call('/storage/files/'+foreignFile.body.id,a,undefined,'DELETE')).status,404);
+ assert.equal((await call('/storage/files/'+foreignFile.body.id+'/download')).status,401);
  // Managed documents contribute to the shared quota but never enter personal lists or deletion routes.
  patient=await db.patient.create({data:{id:randomUUID(),ownerUserId:a.id,name:'Paciente fixture',record:'vault-fixture-'+randomUUID(),data:{relationshipToOwner:'self'}}});event=await db.healthEvent.create({data:{patientId:patient.id,type:'consultation',title:'Fixture',occurredAt:new Date(),payload:{}}});
  const medicalKey=`pacientes/${patient.id}/atendimentos/${event.id}/medical`;objects.set('/vault-fixtures/'+medicalKey,Buffer.from('medical-preserve'));
@@ -50,7 +107,7 @@ try{
  const uploads=await Promise.all([send(a,'Um.txt',Buffer.alloc(10,1),'','text/plain'),send(a,'Dois.txt',Buffer.alloc(10,2),'','text/plain')]);assert.deepEqual(uploads.map(x=>x.status).sort(),[201,409]);assert.equal((await call('/storage/summary',a)).body.usedBytes,before+10);
  await db.storageAccount.update({where:{userId:a.id},data:{limitBytes:1000000n}});
  failPut=true;const failed=await send(a);assert.equal(failed.status,503);failPut=false;assert.equal((await call('/storage/summary',a)).body.usedBytes,before+10);assert.equal(await db.storageReservation.count({where:{accountId:a.id}}),0);
- const html=await send(a,'pagina.html',Buffer.from('<script>alert(1)</script>'),'','text/html');assert.equal(html.status,201);assert.equal(html.body.mimeType,'application/octet-stream');const download=await fetch(base+'/storage/files/'+html.body.id+'/download',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'}});const address=new URL((await download.json()).url);assert(address.searchParams.get('response-content-disposition').startsWith('attachment;'));
+ const html=await send(a,'pagina.html',Buffer.from('<script>alert(1)</script>'),'','text/html');assert.equal(html.status,201);assert.equal(html.body.mimeType,'application/octet-stream');const download=await fetch(base+'/storage/files/'+html.body.id+'/download',{headers:{Authorization:'Bearer '+a.token,Accept:'application/json'}});assert(download.headers.get('content-disposition').startsWith('attachment;'));assert.equal(await download.text(),'<script>alert(1)</script>');
  // Active personal objects are also protected from the common cleanup worker.
  await db.storageDeletion.create({data:{bucket:'vault-fixtures',objectKey:stored.objectKey}});await cleanupStoredFiles();assert(objects.has('/vault-fixtures/'+stored.objectKey));
  assert.equal((await call('/storage/files/'+file.id,a,undefined,'DELETE')).status,200);await cleanupStoredFiles();assert(!objects.has('/vault-fixtures/'+stored.objectKey));assert(objects.has('/vault-fixtures/'+medicalKey));assert(await db.clinicalDocument.findUnique({where:{id:healthDoc.id}}));

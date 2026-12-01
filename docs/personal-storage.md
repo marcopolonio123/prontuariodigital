@@ -31,3 +31,55 @@ Nesta entrega, o carrinho pode ser consultado, alterado e esvaziado. O botão Pa
 A integração comercial futura deverá criar um pedido com preço/versionamento no servidor e liberar a capacidade apenas após confirmação autenticada do provedor, com verificação de pedido, conta, valor, moeda, status e idempotência. Nunca aceitar um status de pagamento fornecido pelo navegador. Ainda não há cobrança nem webhook nesta entrega.
 
 A migração 20261028-storage-plans.sql substitui as franquias da fase de teste por 1 GB ativo; preserva todos os arquivos e não cria assinaturas. O contador StorageAccount.usedBytes continua exclusivo dos arquivos pessoais; o total é calculado sem mover dados. Não executar novamente a migração fora do controle de checksum/ledger.
+
+## Nomes e caminhos físicos do Meu HD
+
+O Meu HD grava objetos em `storage/contas/<id-interno>/Meu HD/<pastas>/<nome-original>`.
+O identificador da conta é estável; e-mail, CPF e nome do titular não integram o prefixo.
+Pastas vazias têm um marcador de zero bytes terminado em `/`, visível no console R2.
+Documentos clínicos e cadastrais gerenciados mantêm seus namespaces existentes.
+O R2 é armazenamento de objetos: os diretórios são representados pelos prefixos das chaves.
+
+Upload preserva o nome recebido (incluindo acentos), rejeitando nomes inseguros ou caminhos
+maiores que 1.024 bytes. Arquivos e pastas não podem disputar o mesmo nome no mesmo diretório.
+Nomes conflitantes não são truncados, substituídos nem sobrescritos silenciosamente.
+
+Mover/renomear copia cada arquivo, verifica tamanho e SHA-256, atualiza o índice em transação
+e só então agenda a remoção do original. Falhas revertem o índice e preservam os originais.
+Cópias intermediárias têm intenção de limpeza persistida antes da gravação; em falha ficam
+na fila por 24 horas. A limpeza verifica referências vivas e usa o mesmo lock por conta das
+operações pessoais, para não excluir caminhos reutilizados durante uma gravação.
+Os caminhos antigos podem permanecer visíveis até a limpeza periódica após a confirmação.
+Operações de árvore são transacionais e limitadas a 120 segundos: árvores muito grandes podem
+falhar sem remoção dos originais; uma fila durável de operações longas é evolução necessária
+antes de ampliar esse limite. Não há mudanças de schema nesta alteração.
+
+### Atualização de arquivos antigos
+
+Downloads antigos continuam válidos pelo índice. A nova organização não migra automaticamente
+os objetos existentes. Com backup do banco e dos objetos e o serviço do ambiente parado,
+carregue apenas suas variáveis e execute:
+
+```
+node server/scripts/migrate-personal-storage-paths.mjs
+node server/scripts/migrate-personal-storage-paths.mjs --apply
+```
+
+O primeiro comando apenas verifica nomes e conta arquivos a migrar. O segundo copia/verifica,
+com transação por conta. Erros de nomes duplicados devem ser resolvidos antes de repetir.
+A rotina é reexecutável e não remove originais imediatamente. Não execute simultaneamente
+versões antigas e novas da API contra este banco: a versão antiga não usa os novos locks.
+Não faça rollback do banco para índices antigos depois da limpeza sem restaurar os objetos
+correspondentes do backup.
+
+### Privacidade
+
+Todas as rotas pessoais usam o ID da conta autenticada no servidor. Tutoria, autorização
+clínica, perfil profissional ou administrador não concedem acesso ao Meu HD de outra conta.
+O bucket continua privado. Visualização e download pessoais passam pela API autenticada, que
+confere dono e integridade e entrega os bytes sem expor URL assinada do R2. URLs de arquivos
+pessoais não funcionam sem autenticação. Documentos gerenciados mantêm seu fluxo separado.
+As credenciais de infraestrutura ainda permitem leitura técnica: esta mudança NÃO implementa
+criptografia ponta a ponta nem garante acesso exclusivo ao titular contra o operador da nuvem.
+Preservar nomes legíveis no R2 também expõe esses nomes a quem administra a infraestrutura.
+Conformidade LGPD exige revisão mais ampla; esta alteração não a certifica.
