@@ -4,7 +4,36 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash,randomUUID } from 'node:crypto';
-import { snapshot } from './backup-documents.mjs';
+import { snapshot, decryptFile, digest } from './backup-documents.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const exec = promisify(execFile);
+
+test('real age roundtrip handles empty markers, binary documents, wrong keys and corruption',
+  {skip:!process.env.MYDOCTOR_TEST_AGE}, async () => {
+    const age = process.env.MYDOCTOR_TEST_AGE;
+    const keygen = path.join(path.dirname(age),'age-keygen');
+    const dir = await fs.mkdtemp(path.join(tmpdir(),'age-regression-'));
+    try {
+      const key = path.join(dir,'key');
+      const wrong = path.join(dir,'wrong');
+      await exec(keygen,['-o',key]);
+      await exec(keygen,['-o',wrong]);
+      const {stdout:recipient} = await exec(keygen,['-y',key]);
+      for (const [label,body] of [['empty',Buffer.alloc(0)],['binary',Buffer.from([0,255,1,2,0,97])]]) {
+        const original=path.join(dir,label), encrypted=original+'.age', recovered=original+'.recovered';
+        await fs.writeFile(original,body);
+        await exec(age,['-r',recipient.trim(),'-o',encrypted,original]);
+        await decryptFile(key,encrypted,recovered,age);
+        assert.equal(await digest(original),await digest(recovered));
+        assert.equal((await fs.stat(recovered)).mode & 0o777,0o600);
+        await assert.rejects(decryptFile(wrong,encrypted,original+'.wrong',age));
+        const bytes=await fs.readFile(encrypted);bytes[bytes.length-1]^=1;
+        await fs.writeFile(original+'.corrupt',bytes);
+        await assert.rejects(decryptFile(key,original+'.corrupt',original+'.bad',age));
+      }
+    } finally { await fs.rm(dir,{recursive:true,force:true}); }
+  });
 
 async function fixture(run) {
   const workdir = await fs.mkdtemp(path.join(tmpdir(),'docs-test-'));

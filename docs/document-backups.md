@@ -69,3 +69,10 @@ checksum mismatch, concurrent inventory change, and upload failure. They mock
 transport/encryption; the first VPS run must independently exercise real R2
 and age. The script processes one file at a time but holds inventories in
 memory; rclone JSON output is capped at 64 MiB and fails closed above that.
+
+Empty plaintext compatibility: age 1.1.1 may exit successfully without creating
+its `-o` output for zero-byte plaintext. The decrypt helper first creates an
+exclusive mode-0600 temporary file. It still requires successful decryption and
+independent SHA-256 verification. The regression test runs real age for empty
+and binary content and rejects wrong identities and damaged ciphertext. Enable
+it with `MYDOCTOR_TEST_AGE=/absolute/path/to/age node --test ops/backup-documents.test.mjs`.

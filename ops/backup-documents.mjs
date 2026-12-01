@@ -21,6 +21,14 @@ export async function digest(file, algorithm = 'sha256') {
   return hash.digest('hex');
 }
 
+export async function decryptFile(identity, input, output, binary = 'age') {
+  // age 1.1.1 opens -o lazily: empty plaintext otherwise creates no file.
+  // Create an exclusive, private output first; still require age exit success
+  // and the caller's independent plaintext SHA-256 verification.
+  await fs.writeFile(output, '', {mode:0o600,flag:'wx'});
+  await exec(binary,['-d','-i',identity,'-o',output,input]);
+}
+
 export async function snapshot(io) {
   const before = await io.listSource();
   const ids = new Set(before.map(identity));
@@ -128,7 +136,7 @@ async function main() {
         etapa = 'verificar cópia criptografada';
         if (await digest(encrypted) !== await digest(downloaded)) throw new Error('Cópia criptografada divergente.');
         etapa = 'descriptografar cópia recuperada';
-        await exec('age',['-d','-i',path.join(configDir,'backup-age.key'),'-o',recovered,downloaded]);
+        await decryptFile(path.join(configDir,'backup-age.key'),downloaded,recovered);
         etapa = 'verificar integridade recuperada';
         if (await digest(file) !== await digest(recovered)) throw new Error('Integridade do backup divergente.');
         return {backupKey,encryptedSize:(await fs.stat(encrypted)).size};
