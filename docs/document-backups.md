@@ -50,12 +50,30 @@ aborts catalog publication; already uploaded objects remain harmless orphans.
 No source delete, destination delete, retention pruning, or database mutation
 is implemented in this script. The initial full document backup is preserved.
 
-**Retention:** the agreed document backup window is seven days, but pruning is
-not enabled by this script. Implement reference-aware garbage collection:
-never expire object versions merely by object age, since a current catalog
-may still refer to versions copied months earlier. Retain all objects referenced
-by retained catalogs, then delete only unreferenced versions after a safety
-grace period and a successful restore test. Database dump retention is separate.
+**Retention:** `ops/backup-documents-retention.mjs` implements the agreed seven-day
+window for this incremental namespace only. Run it under the same backup lock,
+after successful backups. Default mode is a read-only simulation; `--apply`
+enables deletion. It decrypts and validates every catalog before planning any
+deletion. It preserves catalogs newer than seven days by either creation or
+remote modification time, the newest catalog, and the current local catalog.
+Every version referenced by a retained catalog is protected regardless of age.
+Only unreferenced objects older than seven days can be deleted. The source
+buckets and initial full archive are never deletion targets.
+
+Missing or size-divergent required objects, bad dates, unknown objects under
+the managed prefix, unreadable catalogs, incomplete listings, or a divergent
+local state abort cleanup. A current backup from the past 36 hours is required.
+The remote inventory is rechecked before applying a plan. Expired catalogs
+are deleted first, then obsolete versions; a catalog deletion failure prevents
+object deletion. Use one VPS writer and the shared lock; this is not a
+cross-server distributed locking protocol. Database dump retention is separate.
+The local current catalog is replaced atomically, not accumulated daily.
+
+Retention tests: `node --test ops/backup-documents-retention.test.mjs` checks
+old referenced baselines, historical references, recent uploads, seven-day
+boundaries, orphan grace periods, missing objects, invalid catalogs/state,
+clock anomalies and isolation from unrelated namespaces. These test planning
+logic; real R2 deletion remains gated by installation and a reviewed dry run.
 
 **Consistency:** these are independent document snapshots, not an atomic
 point-in-time snapshot coordinated with PostgreSQL. Concurrent database writes
