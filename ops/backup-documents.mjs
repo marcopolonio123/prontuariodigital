@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const exec = promisify(execFile);
+let etapa = 'configuração';
 const identity = e => JSON.stringify([e.bucket, e.key]);
 const signature = e => JSON.stringify([e.bucket,e.key,e.size,e.etag,e.modified]);
 const inventorySignature = rows => JSON.stringify(rows.map(signature).sort());
@@ -70,6 +71,7 @@ async function main() {
     throw new Error('Configuração dos buckets de documentos divergente.');
   }
   if (!/^[a-z0-9][a-z0-9.-]*$/.test(targetConfig.bucket)) throw new Error('Bucket de backup inválido.');
+  etapa = 'carregar SDK S3';
   const require = createRequire('/opt/mydoctor/app/server/package.json');
   const {S3Client,ListObjectsV2Command,GetObjectCommand} = require('@aws-sdk/client-s3');
   const client = new S3Client({
@@ -83,6 +85,7 @@ async function main() {
   const root = `r2backup:${targetConfig.bucket}/`;
   await fs.mkdir(stateDir,{recursive:true,mode:0o700});
   await fs.chmod(stateDir,0o700);
+  etapa = 'ler estado local';
   const statePath = path.join(stateDir,'current.json');
   let previous;
   try { previous = JSON.parse(await fs.readFile(statePath,'utf8')); }
@@ -91,6 +94,7 @@ async function main() {
   await fs.chmod(workdir,0o700);
   try {
     const listSource = async () => {
+      etapa = 'listar objetos de origem';
       const rows = [];
       for (const bucket of buckets) {
         let token;
@@ -115,11 +119,17 @@ async function main() {
       const downloaded = path.join(workdir,`${id}.download`);
       const recovered = path.join(workdir,`${id}.recovered`);
       try {
+        etapa = 'criptografar com age';
         await exec('age',['-R',path.join(configDir,'backup-age.pub'),'-o',encrypted,file]);
+        etapa = 'enviar objeto criptografado';
         await rclone('copyto',encrypted,root+backupKey,'--immutable','--s3-no-head');
+        etapa = 'recuperar objeto do backup';
         await rclone('copyto',root+backupKey,downloaded);
+        etapa = 'verificar cópia criptografada';
         if (await digest(encrypted) !== await digest(downloaded)) throw new Error('Cópia criptografada divergente.');
+        etapa = 'descriptografar cópia recuperada';
         await exec('age',['-d','-i',path.join(configDir,'backup-age.key'),'-o',recovered,downloaded]);
+        etapa = 'verificar integridade recuperada';
         if (await digest(file) !== await digest(recovered)) throw new Error('Integridade do backup divergente.');
         return {backupKey,encryptedSize:(await fs.stat(encrypted)).size};
       } finally {
@@ -129,12 +139,14 @@ async function main() {
     const result = await snapshot({
       workdir,previous,listSource,store,
       inventory:async () => {
+        etapa = 'listar objetos de backup';
         const {stdout} = await rclone('lsjson',root,'--recursive','--files-only');
         return new Map(JSON.parse(stdout)
           .filter(o => o.Path.startsWith('documentos/incremental/objetos/'))
           .map(o => [o.Path,o.Size]));
       },
       fetch:async (item,file) => {
+        etapa = 'baixar e validar origem';
         const response = await client.send(new GetObjectCommand({Bucket:item.bucket,Key:item.key,IfMatch:`"${item.etag}"`}));
         await pipeline(response.Body,createWriteStream(file,{mode:0o600}));
       },
@@ -156,6 +168,8 @@ async function main() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => {
     // SDK errors may contain object names. Do not log the full object or request.
+    const conhecido = String(error.stderr || '').match(/AccessDenied|NotImplemented|InvalidAccessKeyId|SignatureDoesNotMatch|NoSuchBucket|InvalidArgument|Permission denied|No such file|unknown flag|directory not found/i)?.[0] || '';
+    console.error('Etapa:', etapa, '| código:', error.code ?? '-', '| HTTP:', error.$metadata?.httpStatusCode ?? '-', '| categoria:', conhecido || error.name || 'Error');
     console.error(`Backup de documentos falhou (${error.name || 'Error'}). Catálogos anteriores e originais foram preservados.`);
     process.exitCode = 1;
   });
