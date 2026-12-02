@@ -122,6 +122,18 @@ async function sendWithHostingerFallback(message: EmailMessage): Promise<void> {
   throw lastError instanceof Error ? lastError : new Error('Falha ao enviar e-mail pelo SMTP de contingência.');
 }
 
+export async function sendPasswordRecoveryEmail(params:{to:string;code:string;expiresInMinutes:number}):Promise<void>{
+  if(process.env.NODE_ENV!=='production')return;
+  const from=process.env.RESEND_FROM?.trim()||process.env.MAIL_FROM?.trim()||process.env.SMTP_USER?.trim();
+  if(!from)throw new Error('Remetente de e-mail não configurado.');
+  const message:EmailMessage={from,to:params.to,subject:'Redefina sua senha do MyDoctor',category:'password_reset',
+    html:`<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033"><h2>Recuperação de senha MyDoctor</h2><p>Na tela de entrada, selecione <strong>Esqueci minha senha</strong> e informe este código:</p><p style="font-size:32px;font-weight:bold;letter-spacing:6px">${escapeHtml(params.code)}</p><p>O código expira em ${params.expiresInMinutes} minutos e só pode ser usado uma vez.</p><p>Se você não solicitou a recuperação, ignore esta mensagem. Sua senha permanece igual. Nunca compartilhe este código.</p></div>`,
+    text:`Na tela de entrada do MyDoctor, selecione Esqueci minha senha. Seu código de recuperação é ${params.code}. Ele expira em ${params.expiresInMinutes} minutos e só pode ser usado uma vez. Se não solicitou a recuperação, ignore esta mensagem; sua senha permanece igual. Nunca compartilhe este código.`};
+  const key=process.env.RESEND_API_KEY?.trim();
+  if(key)await sendWithResend(key,message);
+  else await sendWithHostingerFallback(message);
+}
+
 export async function sendLoginVerificationEmail(params: {
   to: string;
   code: string;

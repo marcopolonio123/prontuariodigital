@@ -1,4 +1,5 @@
 import adminInsightsRouter from './admin-insights.js';
+import passwordRecoveryRouter from './password-recovery.js';
 import storagePriceAdminRouter from './storage-plan-admin.js';
 import adminCatalogRouter from './admin-catalogs.js';
 import integrationsRouter from './integrations.js';
@@ -31,6 +32,8 @@ import medicationAgendaRouter from './medication-agenda.js';
 import { startMedicationReminders } from './medication-reminders.js';
 
 const app = express();
+// Only the local Nginx proxy may supply the original client address.
+app.set('trust proxy','loopback');
 
 const PORT = Number(process.env.PORT ?? 8787);
 const JWT_SECRET = process.env.JWT_SECRET ?? 'troque-este-segredo-em-producao';
@@ -42,6 +45,7 @@ if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+app.use('/api/v1', passwordRecoveryRouter);
 app.use('/api/v1', alertsRouter);
 app.use('/api/v1', patientAgendaRouter);
 app.use('/api/v1', professionalStaffRouter);
