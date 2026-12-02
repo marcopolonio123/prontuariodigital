@@ -1,4 +1,5 @@
 import adminInsightsRouter from './admin-insights.js';
+import storagePriceAdminRouter from './storage-plan-admin.js';
 import adminCatalogRouter from './admin-catalogs.js';
 import integrationsRouter from './integrations.js';
 import professionalStaffRouter from './professional-staff.js';
@@ -55,6 +56,7 @@ app.use('/api/v1', medicationAgendaRouter);
 app.use('/api/v1', professionalAdminRouter);
 app.use('/api/v1', adminCatalogRouter);
 app.use('/api/v1', adminInsightsRouter);
+app.use('/api/v1', storagePriceAdminRouter);
 
 interface AuthedRequest extends Request { userId?: string; }
 function sign(userId: string): string { return jwt.sign({ uid: userId }, JWT_SECRET, { expiresIn: JWT_TTL }); }

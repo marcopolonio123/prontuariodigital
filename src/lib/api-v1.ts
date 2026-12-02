@@ -1,3 +1,4 @@
+import type {StoragePlan,StoragePriceInput,StoragePriceRow,StoragePricePage} from './storage-prices';
 import type { RecordExportData } from './record-pdf';
 import type { AdminAccountFilters, AdminAccountRow, AdminLinkKind, AdminOverview, AdminPage, AdminRelationship, AdminStoragePlans } from './admin-insights';
 import {openPrivateDocument} from './document-preview';
@@ -34,7 +35,7 @@ export interface StorageFolderV1 {parentId?:string|null;id:string;name:string;up
 export interface StorageFileV1 {id:string;name:string;notes:string;folderId:string|null;folder:{id:string;name:string}|null;mimeType:string;sizeBytes:number;createdAt:string;updatedAt:string}
 export interface StorageSummaryV1 {limitBytes:number;usedBytes:number;personalBytes:number;managedBytes:number;reservedBytes:number;maxFileBytes:number;maxFiles:number;uploadsEnabled:boolean;files:number;folders:number}
 export interface StoragePageV1 {items:StorageFileV1[];total:number;overall:number;page:number;size:number}
-export interface StorageCartV1 {gb:number;updatedAt:string}
+export interface StorageCartV1 {gb:number;updatedAt:string;plan:StoragePlan|null}
 export interface StorageUpgradeV1 {id:string;name:string;email:string;usedBytes:number;limitBytes:number;requestedLimitBytes:number;updatedAt:string}
 export interface V1User { userNumber?: number; id: string; name: string; email: string; phone?: string | null; isHealthProfessional?: boolean; }
 export interface RegisterResponse extends V1User, LoginStartResponse { requiresMfaLogin: true; requiresEmailConfirmation:true; emailSent:boolean; }
@@ -393,8 +394,12 @@ export class MyDoctorV1Api {
   getStaffAssignments(){return this.req<StaffLinkV1[]>('/staff/assignments')}
   decideStaffLink(link:StaffLinkV1,decision:'accept'|'reject'|'revoke'){return this.req('/staff/assignments/'+encodeURIComponent(link.id)+'/decision',{method:'POST',body:JSON.stringify({decision,expectedUpdatedAt:link.updatedAt})})}
   openStorageFile(file:StorageFileV1){return openPrivateDocument(this.url('/storage/files/'+encodeURIComponent(file.id)+'/download'),this.token,file.name)}
+  getStoragePlans(){return this.req<{plans:StoragePlan[];checkoutEnabled:boolean}>('/storage/plans')}
+  listStoragePrices(filters:{gb:string;status:string;at:string;page:number},signal?:AbortSignal){return this.req<StoragePricePage>('/admin/storage/prices?'+new URLSearchParams(Object.entries(filters).map(([k,v])=>[k,String(v)])),{signal})}
+  saveStoragePrice(input:StoragePriceInput,id?:string,expectedVersion?:number){return this.req<StoragePriceRow>('/admin/storage/prices'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',body:JSON.stringify({...input,expectedVersion})})}
+  archiveStoragePrice(row:StoragePriceRow,restore=false){return this.req<StoragePriceRow>('/admin/storage/prices/'+encodeURIComponent(row.id)+(restore?'/restore':''),{method:restore?'POST':'DELETE',body:JSON.stringify({expectedVersion:row.version})})}
   getStorageCart(){return this.req<StorageCartV1|null>('/storage/cart')}
-  saveStorageCart(gb:number){return this.req<StorageCartV1>('/storage/cart',{method:'PUT',body:JSON.stringify({gb})})}
+  saveStorageCart(gb:number,priceId:string,priceVersion:number){return this.req<StorageCartV1>('/storage/cart',{method:'PUT',body:JSON.stringify({gb,priceId,priceVersion})})}
   clearStorageCart(){return this.req('/storage/cart',{method:'DELETE'})}
   checkoutStorage(){return this.req('/storage/checkout',{method:'POST'})}
 

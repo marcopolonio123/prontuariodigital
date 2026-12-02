@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import jwt from 'jsonwebtoken';
 if(process.env.NODE_ENV!=='test')throw Error('Use apenas banco de teste isolado.');
+const priceIds=[];
 const objects=new Map(),metadata=new Map();let failPut=false,failKey='';
 const mock=createServer(async(req,res)=>{const u=new URL(req.url,'http://fixture'),key=decodeURIComponent(u.pathname);
  if(!req.headers.authorization&&!u.searchParams.has('X-Amz-Signature')){res.writeHead(403);res.end();return;}
@@ -129,13 +130,15 @@ try{
  await quotaTransaction(a.id,tx=>tx.user.update({where:{id:a.id},data:{accountData:{avatarDataUrl:image}}}));assert.equal((await call('/storage/summary',a)).body.managedBytes,500000+Buffer.byteLength(image));
  await db.storageAccount.update({where:{userId:a.id},data:{limitBytes:1n}});await quotaTransaction(a.id,tx=>tx.user.update({where:{id:a.id},data:{accountData:{}}}));assert.equal((await call('/storage/files',a)).status,200);
  await db.storageAccount.update({where:{userId:a.id},data:{limitBytes:1000000000n}});
+ for(const [gb,priceCents] of [[5,200],[10,350],[20,650]]){const price=await db.storagePlanPrice.create({data:{gb,priceCents,validFrom:new Date('2000-01-01')}});priceIds.push(price.id);}
+ const cartInput=gb=>({gb,priceId:priceIds[[5,10,20].indexOf(gb)],priceVersion:1});
  // Cart is persisted per login. Neither checkout nor legacy admin approval grants capacity.
  assert.equal((await call('/storage/cart',a,{gb:25},'PUT')).status,400);
- assert.equal((await call('/storage/cart',a,{gb:5},'PUT')).body.gb,5);
+ assert.equal((await call('/storage/cart',a,cartInput(5),'PUT')).body.gb,5);
  assert.equal((await call('/storage/cart',b)).body,null);
- assert.equal((await call('/storage/cart',a,{gb:10},'PUT')).body.gb,10);
+ assert.equal((await call('/storage/cart',a,cartInput(10),'PUT')).body.gb,10);
  assert.equal((await call('/storage/cart',a)).body.gb,10);
- const catalog=(await call('/storage/plans',a)).body;assert.equal(catalog.checkoutEnabled,false);assert.deepEqual(catalog.plans.map(p=>[p.gb,p.priceCents,p.period]),[[5,200,'month'],[10,350,'month'],[20,650,'month']]);assert.equal((await call('/storage/cart',a,{gb:20},'PUT')).status,200);
+ const catalog=(await call('/storage/plans',a)).body;assert.equal(catalog.checkoutEnabled,false);assert.deepEqual(catalog.plans.map(p=>[p.gb,p.priceCents,p.period]),[[5,200,'month'],[10,350,'month'],[20,650,'month']]);assert.equal((await call('/storage/cart',a,cartInput(20),'PUT')).status,200);
  assert.equal((await call('/storage/checkout',a,{status:'paid',gb:10})).status,409);
  assert.equal((await call('/admin/storage/requests/'+a.id+'/decision',a,{decision:'approve'})).status,410);
  assert.equal((await call('/storage/upgrade',a,{gb:10})).status,410);
@@ -143,6 +146,7 @@ try{
  assert.equal((await call('/storage/cart',a,undefined,'DELETE')).status,200);assert.equal((await call('/storage/cart',a)).body,null);
  console.log('Personal storage: strict medical namespace isolation, cross-account denial, atomic concurrent quotas, expiry, folders, metadata editing, safe downloads, failure cleanup, pagination, free tier, unified managed/personal capacity, persistent cart and blocked unpaid upgrades passed.');
 }catch(error){console.error(error);throw error;}finally{
+ await db.storagePlanPrice.deleteMany({where:{id:{in:priceIds}}});
  if(healthDoc)await db.clinicalDocument.deleteMany({where:{id:healthDoc.id}});if(event)await db.healthEvent.deleteMany({where:{id:event.id}});if(patient)await db.patient.deleteMany({where:{id:patient.id}});
  await db.storageFile.deleteMany({where:{accountId:{in:users}}});await db.storageFolder.deleteMany({where:{accountId:{in:users}}});await db.storageReservation.deleteMany({where:{accountId:{in:users}}});await db.storageUpgradeRequest.deleteMany({where:{accountId:{in:users}}});await db.storageAccount.deleteMany({where:{userId:{in:users}}});await db.storageDeletion.deleteMany({where:{bucket:'vault-fixtures'}});await db.user.deleteMany({where:{id:{in:users}}});await db.$disconnect();mock.closeAllConnections();await new Promise(r=>mock.close(r));
 }
