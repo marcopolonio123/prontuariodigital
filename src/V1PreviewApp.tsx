@@ -1,3 +1,4 @@
+import PasswordRecovery from './components/PasswordRecovery';
 import RecordExport from './components/RecordExport';
 import PharmacyPopularPanel from './components/PharmacyPopularPanel';
 import { isAdminDestination, type AdminDestination } from './lib/admin-navigation';
@@ -56,7 +57,7 @@ const BRAZIL_UFS = [
 ] as const;
 
 type AppView = 'pharmacy-popular' | 'integrations' | 'agenda' | 'alerts' | 'storage' | 'account' | 'welcome' | 'record' | 'vitals' | 'diary' | 'family-history' | 'medications' | 'profiles' | 'insurance' | 'consultant';
-type AuthView = 'login' | 'register' | 'verify';
+type AuthView = 'login' | 'register' | 'verify' | 'recover';
 type VitalType = (typeof VITAL_TYPES)[number][0];
 
 
@@ -454,6 +455,7 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
   </div>;
 
   const authPanel = () => {
+    if(authView==='recover')return <PasswordRecovery api={api} initialEmail={email} onBack={()=>{setAuthView('login');setMessage('')}} onComplete={recoveredEmail=>{setEmail(recoveredEmail);setPassword('');setPasswordConfirmation('');setShowPassword(false);setCode('');setChallenge(null);setConfirmingRegistration(false);setAuthView('login');setMessage('Senha redefinida. Entre com a nova senha e confirme o código de acesso por e-mail.')}}/>;
     if (authView === 'register') return <Card>
       <h2 className="font-display text-2xl font-bold text-ink">Criar sua conta</h2>
       <p className="mt-1 text-sm text-mute">Cadastre-se para criar seu prontuário pessoal.</p>
@@ -488,6 +490,7 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
       <p className="mt-1 text-sm text-mute">Acesse sua saúde em um só lugar, com segurança.</p>
       <label className="mt-5 block text-xs font-bold text-mute">E-mail</label><input value={email} onChange={(e) => setEmail(e.target.value)} className={`${inputClass()} mt-1`} type="email" autoComplete="email" />
       <label className="mt-3 block text-xs font-bold text-mute">Senha</label>{passwordField('current-password')}
+      <button type="button" disabled={busy} className="mt-3 min-h-11 text-sm font-bold text-moss-700 underline" onClick={()=>{setPassword('');setPasswordConfirmation('');setShowPassword(false);setChallenge(null);setCode('');setMessage('');setAuthView('recover')}}>Esqueci minha senha</button>
       <p className="mt-4 text-xs font-bold uppercase tracking-wide text-mute">Verificação em duas etapas</p>
       <div className="mt-2 grid grid-cols-2 gap-2"><button type="button" onClick={() => setChannel('email')} className={`rounded-xl border px-3 py-3 text-sm font-bold ${channel === 'email' ? 'border-moss-700 bg-moss-50 text-moss-800' : 'border-line bg-white text-ink'}`} aria-pressed={channel==='email'}>E-mail</button><button type="button" onClick={() => setChannel('sms')} className={`rounded-xl border px-3 py-3 text-sm font-bold ${channel === 'sms' ? 'border-moss-700 bg-moss-50 text-moss-800' : 'border-line bg-white text-ink'}`} aria-pressed={channel==='sms'}>SMS</button></div>
       <button disabled={busy} onClick={() => void startLogin()} className="mt-5 w-full rounded-xl bg-pine-900 px-4 py-3 font-bold text-white disabled:opacity-50">Entrar</button>
@@ -499,6 +502,7 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
   useEffect(() => {
     if (user) return;
     const submit = (event: KeyboardEvent) => {
+      if (authView === 'recover') return;
       if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
       event.preventDefault();
       if (busy) return;

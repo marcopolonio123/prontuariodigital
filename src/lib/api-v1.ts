@@ -279,6 +279,8 @@ export class MyDoctorV1Api {
   resendRegistration(email:string,password:string){return this.req<LoginStartResponse & {emailSent:boolean}>('/auth/registration/resend',{method:'POST',body:JSON.stringify({email,password})})}
   confirmRegistration(challengeId:string,code:string){return this.req<{confirmed:boolean}>('/auth/registration/verify',{method:'POST',body:JSON.stringify({challengeId,code})})}
   register(input: { name: string; email: string; password: string; passwordConfirmation:string; phone?: string }) { return this.req<RegisterResponse>('/auth/register', { method: 'POST', body: JSON.stringify(input) }); }
+  requestPasswordRecovery(email:string){return this.req<{message:string}>('/auth/password/request',{method:'POST',body:JSON.stringify({email})})}
+  resetPassword(input:{email:string;code:string;password:string;passwordConfirmation:string}){return this.req<{message:string}>('/auth/password/reset',{method:'POST',body:JSON.stringify(input)})}
   startPasswordLogin(input: { email: string; password: string; channel: MfaChannel }) { return this.req<LoginStartResponse>('/auth/login/start', { method: 'POST', body: JSON.stringify(input) }); }
   verifyPasswordLogin(input: { challengeId: string; code: string }) { return this.req<LoginVerifyResponse>('/auth/login/verify', { method: 'POST', body: JSON.stringify(input) }); }
   lookupPractitioner(council:string,registration:string,region:string){return this.req<{id:string;name:string;specialty:string|null;profession:string}|null>('/practitioners/lookup?'+new URLSearchParams({council,registration,region}))}
