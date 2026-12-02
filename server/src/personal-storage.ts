@@ -1,4 +1,4 @@
-import { CHECKOUT_ENABLED, paidStoragePlans as plans } from './storage-plans.js';
+import { CHECKOUT_ENABLED, currentStoragePlans, PriceError } from './storage-plans.js';
 import {Router,type Request,type Response,type NextFunction} from 'express';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
@@ -11,7 +11,7 @@ import {personalFileKey,personalFolderKey,pathSegment} from './personal-storage-
 const router=Router();type AuthRequest=Request&{userId?:string};
 export {reserveStorage,releaseStorageReservation} from './storage-quota.js';
 import {StorageError,PERSONAL_FILE_LIMIT,ensureAccount,lockStorageAccount,reserveStorage,releaseStorageReservation,managedStorageBytes} from './storage-quota.js';
-const fail=(res:Response,error:unknown)=>{if(error instanceof StorageError)return res.status(error.status).json({error:error.message});if((error as any)?.code==='P2002')return res.status(409).json({error:'Já existe uma pasta com esse nome.'});if((error as any)?.$metadata?.httpStatusCode===412)return res.status(409).json({error:'Já existe um objeto com esse nome no destino.'});return res.status(503).json({error:'Não foi possível concluir a operação de armazenamento. Tente novamente.'});};
+const fail=(res:Response,error:unknown)=>{if(error instanceof StorageError || error instanceof PriceError)return res.status(error.status).json({error:error.message});if((error as any)?.code==='P2002')return res.status(409).json({error:'Já existe uma pasta com esse nome.'});if((error as any)?.$metadata?.httpStatusCode===412)return res.status(409).json({error:'Já existe um objeto com esse nome no destino.'});return res.status(503).json({error:'Não foi possível concluir a operação de armazenamento. Tente novamente.'});};
 function auth(req:AuthRequest,res:Response,next:NextFunction){try{const value=jwt.verify((req.headers.authorization??'').replace(/^Bearer /,''),process.env.JWT_SECRET??'dev-only-mydoctor-jwt-secret-change-me') as {uid:string};if(!value.uid)throw Error();req.userId=value.uid;next();}catch{res.status(401).json({error:'Entre na sua conta para acessar seus arquivos.'});}}
 async function admin(req:AuthRequest,res:Response,next:NextFunction){try{const value=await administrator(req);if(!value.authorized)return res.status(403).json({error:'Acesso restrito à administração.'});req.userId=value.user.id;next();}catch{res.status(401).json({error:'Entre na sua conta.'});}}
 const route=(handler:(req:AuthRequest,res:Response)=>Promise<unknown>)=>(req:AuthRequest,res:Response)=>{void handler(req,res).catch(error=>fail(res,error));};
@@ -95,9 +95,17 @@ router.get('/storage/files/:id/download',auth,route(async(req,res)=>{
 }));
 // Plan prices and the payment provider will be configured later. No client or admin
 // endpoint can mark an order paid or grant capacity without verified payment.
-router.get('/storage/plans',auth,route(async(_req,res)=>res.json({plans,checkoutEnabled:CHECKOUT_ENABLED})));
-router.get('/storage/cart',auth,route(async(req,res)=>res.json(await prisma.storageCart.findUnique({where:{accountId:req.userId!}}))));
-router.put('/storage/cart',auth,route(async(req,res)=>{const gb=Number(req.body.gb);if(!plans.some(p=>p.gb===gb))throw new StorageError(400,'Escolha 5 GB, 10 GB ou 20 GB.');const account=await ensureAccount(req.userId!);if(BigInt(gb*1e9)<=account.limitBytes)throw new StorageError(400,'Escolha um plano maior que o atual.');const cart=await prisma.storageCart.upsert({where:{accountId:req.userId!},create:{accountId:req.userId!,gb},update:{gb}});return res.json(cart)}));
+router.get('/storage/plans',auth,route(async(_req,res)=>{res.setHeader('Cache-Control','private, no-store');return res.json({plans:await currentStoragePlans(),checkoutEnabled:CHECKOUT_ENABLED})}));
+router.get('/storage/cart',auth,route(async(req,res)=>{res.setHeader('Cache-Control','private, no-store');const cart=await prisma.storageCart.findUnique({where:{accountId:req.userId!}});return res.json(cart?{...cart,plan:(await currentStoragePlans()).find(p=>p.gb===cart.gb)??null}:null)}));
+router.put('/storage/cart',auth,route(async(req,res)=>{
+ const gb=Number(req.body.gb),plan=(await currentStoragePlans()).find(p=>p.gb===gb);
+ if(!plan)throw new PriceError(400,'Este plano não tem preço vigente. Consulte os planos disponíveis.');
+ if(req.body.priceId!==plan.id||req.body.priceVersion!==plan.version)throw new PriceError(409,'O preço foi atualizado. Atualize a lista antes de escolher o plano.');
+ const account=await ensureAccount(req.userId!);
+ if(BigInt(gb*1e9)<=account.limitBytes)throw new StorageError(400,'Escolha um plano maior que o atual.');
+ const cart=await prisma.storageCart.upsert({where:{accountId:req.userId!},create:{accountId:req.userId!,gb},update:{gb}});
+ return res.json({...cart,plan});
+}));
 router.delete('/storage/cart',auth,route(async(req,res)=>{await prisma.storageCart.deleteMany({where:{accountId:req.userId!}});return res.json({removed:true})}));
 router.post('/storage/checkout',auth,route(async()=>{throw new StorageError(409,'Pagamento ainda não configurado. Nenhuma cobrança ou liberação de espaço foi realizada.')}));
 router.post('/storage/upgrade',auth,route(async()=>{throw new StorageError(410,'Ampliação disponível pelo carrinho após confirmação do pagamento.')}));

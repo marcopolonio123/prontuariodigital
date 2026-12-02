@@ -1,3 +1,4 @@
+import AdminStoragePricePanel from './AdminStoragePricePanel';
 import { useEffect, useRef, useState, type DependencyList } from 'react';
 import type { MyDoctorV1Api } from '../lib/api-v1';
 import type { AdminAccountFilters, AdminAccountIdentity, AdminAccountRow, AdminLinkKind, AdminPage } from '../lib/admin-insights';
@@ -52,25 +53,8 @@ function Pager({ data, onPage, label }: { data: AdminPage<unknown>; onPage: (pag
   </nav> : null;
 }
 
-export function AdminStoragePlansPanel({ api }: { api: MyDoctorV1Api }) {
-  const { data, error } = useRead(signal => api.getAdminStoragePlans(signal), [api]);
-  return <section className={card}>
-    <ReadStatus error={error} loading={!data} />
-    {data && <>
-      <div className="overflow-x-auto"><table className={table}>
-        <caption className="pb-3 text-left text-sm text-mute">Catálogo de planos do Meu HD</caption>
-        <thead><tr>{['Plano', 'Espaço total', 'Preço', 'Validade', 'Disponibilidade'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{data.plans.map(plan => <tr key={plan.gb}>
-          <th scope="row">{plan.period === 'unlimited' ? 'Gratuito' : `Plano de ${plan.gb} GB`}</th><td>{plan.gb} GB</td>
-          <td>{money(plan.priceCents, plan.currency)}{plan.period === 'month' ? ' / mês' : ''}</td>
-          <td>{plan.period === 'month' ? '1 mês' : 'Sem vencimento'}</td>
-          <td>{plan.period === 'unlimited' ? 'Incluído na conta' : plan.purchasable ? 'Disponível' : 'Aguardando pagamento integrado'}</td>
-        </tr>)}</tbody>
-      </table></div>
-      <p className="mt-3 text-sm text-mute">O espaço total é compartilhado pelos arquivos pessoais e pelos documentos do MyDoctor.</p>
-      {!data.checkoutEnabled && <p className="mt-2 text-sm text-mute">O carrinho registra a escolha, mas não cobra nem aumenta a cota.</p>}
-    </>}
-  </section>;
+export function AdminStoragePlansPanel({api}:{api:MyDoctorV1Api}) {
+  return <AdminStoragePricePanel api={api}/>;
 }
 
 const identity = (account: AdminAccountIdentity | null) => account ? `${account.name} · Nº ${account.userNumber}` : 'Não registrado';
