@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Independent monthly copies. This script never deletes weekly or vault data.
+// Independent monthly copies. Retention is separate and explicitly selected.
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream,promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,19 +66,62 @@ export async function createVault(io) {
   return {manifest,manifestKey};
 }
 
+export function planVaultRetention({rows,vaults,now=Date.now()}) {
+  const limit=now-30*86400_000;
+  const timestamp=value=>{
+    const n=Date.parse(value);
+    check(typeof value==='string' && Number.isFinite(n) && n<=now+300_000,'Data de retenção inválida.');return n;
+  };
+  const inventory=new Map();const metadata=new Map();
+  for(const row of rows){
+    check(typeof row.Path==='string' && row.Path.startsWith('cofre/mensal/'),'Objeto fora do cofre.');
+    check(!metadata.has(row.Path),'Inventário mensal duplicado.');
+    check(Number.isSafeInteger(row.Size) && row.Size>0,'Tamanho de objeto mensal inválido.');
+    timestamp(row.ModTime);metadata.set(row.Path,row);inventory.set(row.Path,row.Size);
+  }
+  const marker=new RegExp(`^cofre/mensal/\\d{4}-\\d{2}/${UUID}/manifesto\\.json\\.age$`);
+  const keys=new Set();
+  for(const v of vaults){
+    check(metadata.has(v.key) && !keys.has(v.key),'Manifesto mensal ausente ou duplicado.');keys.add(v.key);
+    validateVault(v.document,v.key,inventory);
+    const created=timestamp(v.document.createdAt);
+    check(monthInBrazil(new Date(created))===v.document.month,'Mês divergente da criação do cofre.');
+  }
+  check(rows.filter(r=>marker.test(r.Path)).length===vaults.length,'Inventário de manifestos incompleto.');
+  check(vaults.some(v=>v.document.month===monthInBrazil(new Date(now))),
+    'Cofre do mês atual necessário antes da limpeza.');
+  const ordered=[...vaults].sort((a,b)=>timestamp(b.document.createdAt)-timestamp(a.document.createdAt));
+  const months=[...new Set(ordered.map(v=>v.document.month))].sort().reverse().slice(0,2);
+  const keep=new Set(ordered.filter(v=>months.includes(v.document.month)).map(v=>v.key));
+  const anchor=ordered.find(v=>timestamp(v.document.createdAt)<=limit);
+  if(anchor)keep.add(anchor.key);
+  for(const v of ordered){
+    const allKeys=[v.key,...v.document.entries.map(e=>e.backupKey)];
+    if(timestamp(v.document.createdAt)>limit ||
+        allKeys.some(k=>timestamp(metadata.get(k).ModTime)>limit))keep.add(v.key);
+  }
+  const expired=ordered.filter(v=>!keep.has(v.key));
+  const files=expired.flatMap(v=>[v.key,...v.document.entries.map(e=>e.backupKey)]);
+  return {keep:[...keep],expired:expired.map(v=>v.key),files,
+    bytes:files.reduce((sum,key)=>sum+metadata.get(key).Size,0),anchor:anchor?.key || null};
+}
+
 let stage='configuração';
 async function main(){
-  check(process.argv.length===2,'Este comando não aceita argumentos.');
+  const mode=process.argv[2];
+  check(process.argv.length===2 || (process.argv.length===3 &&
+    ['--retention-dry-run','--retention-apply'].includes(mode)),'Argumento inválido.');
   process.umask(0o077);
   const config='/etc/mydoctor';
   const {bucket}=JSON.parse(await fs.readFile(path.join(config,'backup-r2.json'),'utf8'));
   check(typeof bucket==='string' && /^[a-z0-9][a-z0-9.-]*$/.test(bucket),'Bucket inválido.');
   const root=`r2backup:${bucket}/`;
   const rclone=(...args)=>exec('rclone',['--config',path.join(config,'backup-rclone.conf'),...args,'--retries','2'],{maxBuffer:64*1024*1024});
-  const list=async()=>{
+  const listRows=async()=>{
     const {stdout}=await rclone('lsjson',root,'--recursive','--files-only');
-    return new Map(JSON.parse(stdout).map(r=>[r.Path,r.Size]));
+    return JSON.parse(stdout);
   };
+  const list=async()=>new Map((await listRows()).map(r=>[r.Path,r.Size]));
   const workdir=await fs.mkdtemp(path.join(tmpdir(),'mydoctor-cofre-'));
   await fs.chmod(workdir,0o700);
   async function decrypt(input,output){
@@ -107,6 +150,41 @@ async function main(){
     }finally{await fs.rm(encrypted,{force:true});}
   }
   try{
+    if(mode){
+      stage='recuperar manifestos para retenção mensal';
+      const rows=(await listRows()).filter(r=>r.Path.startsWith('cofre/mensal/'));
+      const marker=new RegExp(`^cofre/mensal/\\d{4}-\\d{2}/${UUID}/manifesto\\.json\\.age$`);
+      const vaults=[];
+      for(const row of rows.filter(r=>marker.test(r.Path))){
+        const local=await recover(row.Path);
+        const document=JSON.parse(await fs.readFile(local,'utf8'));await fs.unlink(local);
+        vaults.push({key:row.Path,document});
+      }
+      stage='planejar retenção mensal com referência D-30';
+      const plan=planVaultRetention({rows,vaults});
+      console.log(`Cofres mensais preservados: ${plan.keep.length}; elegíveis para remoção: ${plan.expired.length}; ${plan.bytes} bytes.`);
+      console.log(plan.anchor ? 'Referência com pelo menos 30 dias preservada.' :
+        'Histórico ainda inferior a 30 dias; todas as cópias jovens permanecem protegidas.');
+      if(mode==='--retention-dry-run'){
+        console.log('SIMULAÇÃO concluída. Nenhum cofre foi excluído.');return;
+      }
+      if(plan.expired.length){
+        // Prove replacements remain recoverable before retiring old copies.
+        stage='recuperar e verificar cofres preservados antes da exclusão';
+        for(const v of vaults.filter(v=>plan.keep.includes(v.key))){
+          for(const entry of v.document.entries)await verify(entry.backupKey,entry.sha256,entry.size);
+        }
+        stage='revalidar inventário mensal';
+        const fingerprint=items=>JSON.stringify(items.map(r=>JSON.stringify([r.Path,r.Size,r.ModTime])).sort());
+        const after=(await listRows()).filter(r=>r.Path.startsWith('cofre/mensal/'));
+        check(fingerprint(rows)===fingerprint(after),'Inventário mudou; nenhuma exclusão iniciada.');
+        stage='remover somente cofres mensais expirados';
+        // Retire completion marker first. A partial deletion can leave harmless
+        // orphan objects; never infer permission to delete unlisted objects.
+        for(const key of plan.files)await rclone('deletefile',root+key);
+      }
+      console.log('Retenção mensal aplicada: dois meses recentes e referência D-30 protegidos.');return;
+    }
     const month=monthInBrazil(new Date());
     stage='verificar cofre mensal existente';
     const inventory=await list();

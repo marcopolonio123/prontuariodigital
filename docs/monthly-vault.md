@@ -32,13 +32,34 @@ after an outage. It does not manufacture copies for months when no backup ran.
 
 ## Retention
 
-The agreed minimum is one monthly vault kept outside the weekly seven-day
-rotation, preserved for at least a month. This implementation never deletes
-monthly vaults, ensuring that minimum without enabling a new destructive
-policy. Older monthly copies therefore accumulate until a separate retention
-policy is explicitly configured. Do not add a seven-day bucket lifecycle rule.
-Do not delete previous monthly copies before the replacement is complete and
-validated and the previous copy has been preserved for at least 31 days.
+The monthly vault is outside the weekly seven-day rotation. Default creation
+mode still never deletes anything. Separate modes `--retention-dry-run` and
+`--retention-apply` plan or apply the agreed monthly retention under the same
+backup lock, after successful creation/checking of the current month's vault.
+
+Retain all completed copies for the two most recent distinct calendar months.
+Also retain the newest completed copy aged at least 30 days, when one exists.
+This may temporarily require three monthly copies across a short February.
+A new installation cannot provide historical D-30 data until enough time has
+passed; the script reports that explicitly. Every vault is protected until
+both its creation time and all member remote modification dates reach 30 days.
+No seven-day bucket lifecycle rule should target monthly copies.
+
+The planner decrypts all completed manifests, validates references, requires a
+current-month vault, and rejects incomplete inventory, missing objects, bad
+dates or namespace crossings. Before any deletion it downloads, decrypts and
+SHA-256 verifies every member of all retained vaults, then rechecks the remote
+monthly inventory. Only explicit keys belonging to expired completed vaults
+can be removed. It never deletes unknown files or orphan upload prefixes.
+The completion marker is retired first; an interrupted deletion may leave
+orphan payloads for manual cleanup. The script fails visibly on errors and
+never treats unknown objects as permission for broad prefix deletion.
+
+Tests: `node --test ops/backup-monthly-vault.test.mjs
+ops/backup-monthly-vault-retention.test.mjs` cover 25 cases, including the
+February D-30 gap, exact age boundaries, namespace isolation, source failures,
+retained references and invalid inventories. Deletion transport is not mocked
+as a live integration test; validate with a real dry run before scheduling.
 
 This is logical separation in the backup bucket. It is not an R2 WORM retention
 lock, a separately administered account, or protection from the credentials
