@@ -1,4 +1,4 @@
-import type {StoragePlan,StoragePriceInput,StoragePriceRow,StoragePricePage} from './storage-prices';
+import type {StoragePlan,StoragePriceInput,StoragePriceRow,StoragePricePage,StoragePlanDefinition,StoragePlanDefinitionPage} from './storage-prices';
 import type { RecordExportData } from './record-pdf';
 import type { AdminAccountFilters, AdminAccountRow, AdminLinkKind, AdminOverview, AdminPage, AdminRelationship, AdminStoragePlans } from './admin-insights';
 import {openPrivateDocument} from './document-preview';
@@ -401,7 +401,11 @@ export class MyDoctorV1Api {
   decideStaffLink(link:StaffLinkV1,decision:'accept'|'reject'|'revoke'){return this.req('/staff/assignments/'+encodeURIComponent(link.id)+'/decision',{method:'POST',body:JSON.stringify({decision,expectedUpdatedAt:link.updatedAt})})}
   openStorageFile(file:StorageFileV1){return openPrivateDocument(this.url('/storage/files/'+encodeURIComponent(file.id)+'/download'),this.token,file.name)}
   getStoragePlans(){return this.req<{plans:StoragePlan[];checkoutEnabled:boolean}>('/storage/plans')}
-  listStoragePrices(filters:{gb:string;status:string;at:string;page:number},signal?:AbortSignal){return this.req<StoragePricePage>('/admin/storage/prices?'+new URLSearchParams(Object.entries(filters).map(([k,v])=>[k,String(v)])),{signal})}
+  getStoragePlanOptions(signal?:AbortSignal){return this.req<StoragePlanDefinition[]>('/admin/storage/plan-options',{signal})}
+  listStoragePlanDefinitions(filters:{q:string;status:string;page:number},signal?:AbortSignal){return this.req<StoragePlanDefinitionPage>('/admin/storage/plan-catalog?'+new URLSearchParams(Object.entries(filters).map(([k,v])=>[k,String(v)])),{signal})}
+  saveStoragePlanDefinition(input:{name:string;gb:number},id?:string,expectedVersion?:number){return this.req<StoragePlanDefinition>('/admin/storage/plan-catalog'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',body:JSON.stringify({...input,expectedVersion})})}
+  archiveStoragePlanDefinition(row:StoragePlanDefinition,restore=false){return this.req<StoragePlanDefinition>('/admin/storage/plan-catalog/'+encodeURIComponent(row.id)+(restore?'/restore':''),{method:restore?'POST':'DELETE',body:JSON.stringify({expectedVersion:row.version})})}
+  listStoragePrices(filters:{planId:string;status:string;at:string;page:number},signal?:AbortSignal){return this.req<StoragePricePage>('/admin/storage/prices?'+new URLSearchParams(Object.entries(filters).map(([k,v])=>[k,String(v)])),{signal})}
   saveStoragePrice(input:StoragePriceInput,id?:string,expectedVersion?:number){return this.req<StoragePriceRow>('/admin/storage/prices'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',body:JSON.stringify({...input,expectedVersion})})}
   archiveStoragePrice(row:StoragePriceRow,restore=false){return this.req<StoragePriceRow>('/admin/storage/prices/'+encodeURIComponent(row.id)+(restore?'/restore':''),{method:restore?'POST':'DELETE',body:JSON.stringify({expectedVersion:row.version})})}
   getStorageCart(){return this.req<StorageCartV1|null>('/storage/cart')}

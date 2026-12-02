@@ -775,8 +775,36 @@ model StorageCart {
   updatedAt DateTime @updatedAt
 }
 
+model StoragePlan {
+  id String @id @default(uuid())
+  name String
+  gb Int @unique
+  active Boolean @default(true)
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  prices StoragePlanPrice[]
+  revisions StoragePlanRevision[]
+  @@unique([id,gb])
+}
+
+model StoragePlanRevision {
+  id String @id @default(uuid())
+  planId String
+  plan StoragePlan @relation(fields:[planId],references:[id],onDelete:Restrict)
+  actorId String
+  action String
+  version Int
+  snapshot Json
+  createdAt DateTime @default(now())
+  @@index([planId,createdAt])
+}
+
 model StoragePlanPrice {
   id String @id @default(uuid())
+  planId String
+  plan StoragePlan @relation(fields:[planId,gb],references:[id,gb],onDelete:Restrict,onUpdate:Restrict)
+  // Capacity snapshot kept for compatibility, enforced by the composite FK.
   gb Int
   priceCents Int
   currency String @default("BRL")

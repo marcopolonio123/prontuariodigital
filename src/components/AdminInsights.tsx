@@ -99,6 +99,7 @@ export function AdminAccountsPanel({ api, heading = false }: { api: MyDoctorV1Ap
   const [draft, setDraft] = useState(defaults), [filters, setFilters] = useState(defaults);
   const [page, setPage] = useState(1), [selected, setSelected] = useState<AdminAccountRow | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const {data:planOptions}=useRead(signal=>api.getStoragePlanOptions(signal),[api,refresh]);
   const { data, error } = useRead(signal => api.listAdminAccounts(filters, page, signal), [api, filters, page, refresh]);
   const filtered = Object.keys(defaults).some(key => key !== 'sort' && !!filters[key as keyof AdminAccountFilters]);
   function apply(next: AdminAccountFilters) {
@@ -114,10 +115,10 @@ export function AdminAccountsPanel({ api, heading = false }: { api: MyDoctorV1Ap
         <form className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={e => { e.preventDefault(); apply({ ...draft, q: draft.q.trim() }); }}>
           <label className="text-sm font-semibold">Nome, e-mail, nº do usuário ou prontuário<input className={field} maxLength={160} value={draft.q} onChange={e => setDraft({ ...draft, q: e.target.value })} /></label>
           <label className="text-sm font-semibold">Cota liberada<select className={field} value={draft.plan} onChange={e => setDraft({ ...draft, plan: e.target.value })}>
-            <option value="">Todas</option>{[1, 5, 10, 20].map(gb => <option key={gb} value={gb}>{gb} GB</option>)}<option value="other">Outras</option>
+            <option value="">Todas</option><option value="1">1 GB gratuito</option>{(planOptions??[]).map(plan => <option key={plan.id} value={plan.gb}>{plan.name} ({plan.gb} GB)</option>)}<option value="other">Outras</option>
           </select></label>
           <label className="text-sm font-semibold">Plano no carrinho<select className={field} value={draft.cart} onChange={e => setDraft({ ...draft, cart: e.target.value })}>
-            <option value="">Todos</option>{[5, 10, 20].map(gb => <option key={gb} value={gb}>{gb} GB</option>)}
+            <option value="">Todos</option>{(planOptions??[]).map(plan => <option key={plan.id} value={plan.gb}>{plan.name} ({plan.gb} GB)</option>)}
           </select></label>
           {(['dependents', 'received', 'granted'] as const).map(key => <label key={key} className="text-sm font-semibold">{linkLabels[key]}{key !== 'dependents' && ' vigentes'}
             <select className={field} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}>
@@ -158,6 +159,7 @@ export function AdminAccountsPanel({ api, heading = false }: { api: MyDoctorV1Ap
 
 export function AdminHealthPanel({ api }: { api: MyDoctorV1Api }) {
   const [refresh, setRefresh] = useState(0);
+  const {data:planOptions}=useRead(signal=>api.getStoragePlanOptions(signal),[api,refresh]);
   const { data, error } = useRead(signal => api.getAdminOverview(signal), [api, refresh]);
   const metricLabels = {
     accounts: 'Contas cadastradas', profiles: 'Prontuários ativos', dependents: 'Dependentes sob tutela',
