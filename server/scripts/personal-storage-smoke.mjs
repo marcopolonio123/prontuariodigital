@@ -130,7 +130,7 @@ try{
  await quotaTransaction(a.id,tx=>tx.user.update({where:{id:a.id},data:{accountData:{avatarDataUrl:image}}}));assert.equal((await call('/storage/summary',a)).body.managedBytes,500000+Buffer.byteLength(image));
  await db.storageAccount.update({where:{userId:a.id},data:{limitBytes:1n}});await quotaTransaction(a.id,tx=>tx.user.update({where:{id:a.id},data:{accountData:{}}}));assert.equal((await call('/storage/files',a)).status,200);
  await db.storageAccount.update({where:{userId:a.id},data:{limitBytes:1000000000n}});
- for(const [gb,priceCents] of [[5,200],[10,350],[20,650]]){const price=await db.storagePlanPrice.create({data:{gb,priceCents,validFrom:new Date('2000-01-01')}});priceIds.push(price.id);}
+ for(const [gb,priceCents] of [[5,200],[10,350],[20,650]]){const price=await db.storagePlanPrice.create({data:{planId:(await db.storagePlan.findUniqueOrThrow({where:{gb}})).id,gb,priceCents,validFrom:new Date('2000-01-01')}});priceIds.push(price.id);}
  const cartInput=gb=>({gb,priceId:priceIds[[5,10,20].indexOf(gb)],priceVersion:1});
  // Cart is persisted per login. Neither checkout nor legacy admin approval grants capacity.
  assert.equal((await call('/storage/cart',a,{gb:25},'PUT')).status,400);

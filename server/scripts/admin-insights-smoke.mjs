@@ -40,7 +40,7 @@ try {
     assert.equal((await call(path, owner)).status, 403);
     assert.equal((await call(path, unverified)).status, 403);
   }
-  for(const [gb,priceCents] of [[5,200],[10,350],[20,650]]){const price=await db.storagePlanPrice.create({data:{gb,priceCents,validFrom:new Date('2000-01-01')}});priceIds.push(price.id);}
+  for(const [gb,priceCents] of [[5,200],[10,350],[20,650]]){const price=await db.storagePlanPrice.create({data:{planId:(await db.storagePlan.findUniqueOrThrow({where:{gb}})).id,gb,priceCents,validFrom:new Date('2000-01-01')}});priceIds.push(price.id);}
   const catalog = await read('/admin/storage/plans', admin);
   assert.deepEqual(catalog.plans.map(x => [x.gb, x.priceCents, x.period]), [[1,0,'unlimited'],[5,200,'month'],[10,350,'month'],[20,650,'month']]);
   assert.equal(catalog.checkoutEnabled, false);

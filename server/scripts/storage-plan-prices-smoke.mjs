@@ -13,8 +13,9 @@ const app=express();app.use(express.json());app.use('/api/v1',adminRoutes.defaul
 const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
 const base=`http://127.0.0.1:${server.address().port}/api/v1`;
 const users=[];
+const planIds=new Map((await db.storagePlan.findMany()).map(p=>[p.gb,p.id]));
 async function user(verified=true){const row=await db.user.create({data:{name:'Fixture',email:randomUUID()+'@pricing.test',passwordHash:'fixture',emailVerifiedAt:verified?new Date():null}});users.push(row.id);return {...row,token:jwt.sign({uid:row.id},process.env.JWT_SECRET)};}
-async function call(path,who,method='GET',body){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(who?{Authorization:'Bearer '+who.token}:{})},body:body?JSON.stringify(body):undefined});return {status:r.status,data:await r.json()};}
+async function call(path,who,method='GET',body){if(body&&typeof body.gb==='number'&&path.startsWith('/admin/storage/prices'))body={...body,planId:planIds.get(body.gb)};const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(who?{Authorization:'Bearer '+who.token}:{})},body:body?JSON.stringify(body):undefined});return {status:r.status,data:await r.json()};}
 let checks=0;
 async function expect(path,who,method,body,status=200){const r=await call(path,who,method,body);assert.equal(r.status,status,JSON.stringify(r));checks++;return r.data;}
 const path='/admin/storage/prices';

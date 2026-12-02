@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import prisma from './db.js';
 import { requireAdmin } from './professional-admin.js';
 import { objectStorageEnabled } from './document-storage.js';
-import { CHECKOUT_ENABLED, FREE_STORAGE_BYTES, STORAGE_CAPACITIES, storagePlanCatalog } from './storage-plans.js';
+import { CHECKOUT_ENABLED, FREE_STORAGE_BYTES, storagePlanCatalog } from './storage-plans.js';
 
 const router = Router();
 const size = 10;
@@ -62,9 +62,9 @@ router.get('/admin/accounts', ...checked(async (req, res) => {
     ...(number ? [{ userNumber: number }, { patients: { some: { ...liveProfiles, recordNumber: number } } }, { tutoredPatients: { some: { ...dependent, recordNumber: number } } }] : []),
   ] });
   if (plan === '1') filters.push({ OR: [{ storageAccount: { is: null } }, { storageAccount: { is: { limitBytes: FREE_STORAGE_BYTES } } }] });
-  else if (plan === 'other') filters.push({ storageAccount: { is: { limitBytes: { notIn: [1, ...STORAGE_CAPACITIES].map(quota) } } } });
-  else if (['5', '10', '20'].includes(plan)) filters.push({ storageAccount: { is: { limitBytes: quota(Number(plan)) } } });
-  if (['5', '10', '20'].includes(cart)) filters.push({ storageAccount: { is: { cart: { is: { gb: Number(cart) } } } } });
+  else if (plan === 'other') filters.push({ storageAccount: { is: { limitBytes: { notIn: [1,...(await prisma.storagePlan.findMany({select:{gb:true}})).map(p=>p.gb)].map(quota) } } } });
+  else if (/^[1-9]\d{0,4}$/.test(plan)&&Number(plan)<=10000) filters.push({ storageAccount: { is: { limitBytes: quota(Number(plan)) } } });
+  if (/^[1-9]\d{0,4}$/.test(cart)&&Number(cart)<=10000) filters.push({ storageAccount: { is: { cart: { is: { gb: Number(cart) } } } } });
   if (withDependents) filters.push({ tutoredPatients: { [withDependents]: dependent } });
   if (withReceived) filters.push({ grants: { [withReceived]: active } });
   if (withGranted) filters.push({ grantedAccesses: { [withGranted]: active } });

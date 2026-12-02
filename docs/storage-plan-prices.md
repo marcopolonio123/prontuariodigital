@@ -1,5 +1,10 @@
 # Preços dos planos de armazenamento
 
+O cadastro do plano agora é independente de seus preços. Consulte
+[storage-plan-catalog.md](storage-plan-catalog.md) para o modelo atualizado e
+a instalação da migração que preserva os preços existentes. O procedimento
+abaixo descreve a implantação inicial de preços, anterior a essa separação.
+
 Administração → Planos de armazenamento permite ao administrador confirmado,
 incluído em `MYDOCTOR_ADMIN_EMAILS`, cadastrar, consultar, editar, arquivar e
 restaurar preços. Há filtros por capacidade, situação e data, com paginação.
