@@ -3,6 +3,9 @@ import type { RecordExportData } from './record-pdf';
 import type { AdminAccountFilters, AdminAccountRow, AdminLinkKind, AdminOverview, AdminPage, AdminRelationship, AdminStoragePlans } from './admin-insights';
 import {openPrivateDocument} from './document-preview';
 export type MfaChannel = 'email' | 'sms';
+export class V1ApiError extends Error {
+  constructor(message:string,readonly status:number,readonly conflictingFields:('email'|'phone')[]=[]){super(message);}
+}
 
 const V1_SESSION_TOKEN_KEY = 'mydoctor.v1.sessionToken';
 const V1_SESSION_EVENT = 'mydoctor:v1-session-token';
@@ -269,8 +272,9 @@ export class MyDoctorV1Api {
     const response = await fetch(this.url(path), { ...init, headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}), ...(this.professionalUserId?{'X-MyDoctor-Professional':this.professionalUserId}:{}), ...(init.headers ?? {}) } });
     if (!response.ok) {
       let error = `Erro do servidor (${response.status}).`;
-      try { const body = (await response.json()) as { error?: string }; if (body.error) error = body.error; } catch { /* resposta sem JSON */ }
-      throw new Error(error);
+      let fields:('email'|'phone')[]=[];
+      try { const body = (await response.json()) as { error?: string; conflictingFields?:unknown }; if (body.error) error = body.error; if(Array.isArray(body.conflictingFields))fields=body.conflictingFields.filter((field):field is 'email'|'phone'=>field==='email'||field==='phone'); } catch { /* resposta sem JSON */ }
+      throw new V1ApiError(error,response.status,fields);
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
