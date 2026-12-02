@@ -132,6 +132,16 @@ router.post('/auth/registration/verify',async(req:Request,res:Response)=>{try{
  return res.json({confirmed:true});
  }catch(e){return fail(res,e instanceof PersonError?e.status:503,e instanceof PersonError?e.message:'Não foi possível confirmar o e-mail. Tente novamente.')}});
 
+async function registrationConflict(email:string,phone:string|null){
+  const users=await prisma.user.findMany({where:{OR:[{email},...(phone?[{phone}]:[])]},select:{email:true,phone:true}});
+  const conflictingFields:string[]=[];
+  if(users.some(user=>user.email===email))conflictingFields.push('email');
+  if(phone&&users.some(user=>user.phone===phone))conflictingFields.push('phone');
+  if(!conflictingFields.length)return null;
+  const error=conflictingFields.length===2?'Este e-mail e este celular já estão cadastrados.':conflictingFields[0]==='email'?'Já existe uma conta com este e-mail.':'Este celular já está cadastrado em outra conta. Use outro celular ou deixe o campo vazio.';
+  return {error,conflictingFields};
+}
+
 /** Cadastro nativo da API V1. Cria a conta e o prontuário pessoal no mesmo commit transacional. */
 router.post('/auth/register', async (req: Request, res: Response) => {
   const body = req.body ?? {};
@@ -146,13 +156,11 @@ router.post('/auth/register', async (req: Request, res: Response) => {
   if (!/^\S+@\S+\.\S+$/.test(email)) return fail(res, 400, 'Informe um e-mail válido.');
   if (password.length < 8) return fail(res, 400, 'A senha deve ter pelo menos 8 caracteres.');
 
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return fail(res, 409, 'Já existe uma conta com este e-mail.');
-
-  const passwordHash = await bcrypt.hash(password, 12);
-  const patientId = randomUUID();
-
   try {
+    const conflict=await registrationConflict(email,phone);
+    if(conflict)return res.status(409).json(conflict);
+    const passwordHash = await bcrypt.hash(password, 12);
+    const patientId = randomUUID();
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: { name, email, phone, passwordHash,accountData:{emailConfirmationRequired:true} },
@@ -186,7 +194,15 @@ router.post('/auth/register', async (req: Request, res: Response) => {
       ...(await registrationChallenge(user.id)),
     });
   } catch (error: any) {
-    if (error?.code === 'P2002') return fail(res, 409, 'E-mail ou celular já cadastrado.');
+    if (error?.code === 'P2002') {
+      // Another registration may have committed after the initial checks.
+      try{
+        const conflict=await registrationConflict(email,phone);
+        if(conflict)return res.status(409).json(conflict);
+      }catch{return fail(res,503,'Não foi possível verificar o cadastro agora. Tente novamente.');}
+      console.error('MyDoctor: conflito interno ao criar cadastro',error.code);
+      return fail(res,503,'Não foi possível concluir o cadastro agora. Tente novamente.');
+    }
     console.error('V1 register error', error);
     return fail(res, 500, 'Não foi possível criar sua conta agora.');
   }

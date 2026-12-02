@@ -21,6 +21,7 @@ import MedicationAgenda from './components/MedicationAgenda';
 import DictationTextarea from './components/DictationTextarea';
 import {
   MyDoctorV1Api,
+  V1ApiError,
   defaultV1ApiUrl,
   readV1SessionToken,
   type HealthEventV1,
@@ -128,6 +129,7 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
   const [challenge, setChallenge] = useState<LoginStartResponse | null>(null);
   const [registerName, setRegisterName] = useState('');
   const [registerPhone, setRegisterPhone] = useState('');
+  const [registrationConflicts,setRegistrationConflicts]=useState<('email'|'phone')[]>([]);
   const [passwordConfirmation,setPasswordConfirmation]=useState('');
   const [confirmingRegistration,setConfirmingRegistration]=useState(false);
   const [email, setEmail] = useState('');
@@ -287,7 +289,10 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
     if (!email.trim()) throw new Error('Informe seu e-mail.');
     if (password.length < 8) throw new Error('A senha deve ter pelo menos 8 caracteres.');
     if(password!==passwordConfirmation)throw new Error('As senhas não coincidem. Repita a senha.');
-    const result=await api.register({name:registerName.trim(),email:email.trim(),password,passwordConfirmation,phone:registerPhone.trim()||undefined});
+    setRegistrationConflicts([]);
+    let result;
+    try{result=await api.register({name:registerName.trim(),email:email.trim(),password,passwordConfirmation,phone:registerPhone.trim()||undefined});}
+    catch(error){if(error instanceof V1ApiError)setRegistrationConflicts(error.conflictingFields);throw error;}
     setPasswordConfirmation('');setShowPassword(false);setConfirmingRegistration(true);setChallenge(result);setCode(result.developmentCode??'');setAuthView('verify');
     setMessage(result.emailSent?'Confirme o e-mail para ativar seu cadastro.':'Sua conta foi criada, mas não conseguimos enviar o código. Solicite novo código após um minuto.');
   });
@@ -460,8 +465,10 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
       <h2 className="font-display text-2xl font-bold text-ink">Criar sua conta</h2>
       <p className="mt-1 text-sm text-mute">Cadastre-se para criar seu prontuário pessoal.</p>
       <label className="mt-4 block text-xs font-bold text-mute">Nome completo</label><input value={registerName} onChange={(e) => setRegisterName(e.target.value)} className={`${inputClass()} mt-1`} autoComplete="name" />
-      <label className="mt-3 block text-xs font-bold text-mute">E-mail</label><input value={email} onChange={(e) => setEmail(e.target.value)} className={`${inputClass()} mt-1`} type="email" autoComplete="email" />
-      <label className="mt-3 block text-xs font-bold text-mute">Celular (opcional)</label><input value={registerPhone} onChange={(e) => setRegisterPhone(e.target.value)} className={`${inputClass()} mt-1`} inputMode="tel" autoComplete="tel" />
+      <label htmlFor="register-email" className="mt-3 block text-xs font-bold text-mute">E-mail</label><input id="register-email" value={email} onChange={(e) => {setEmail(e.target.value);setRegistrationConflicts(fields=>fields.filter(field=>field!=='email'));}} className={`${inputClass()} mt-1`} type="email" autoComplete="email" aria-invalid={registrationConflicts.includes('email')} aria-describedby={registrationConflicts.includes('email')?'register-email-error':undefined}/>
+      {registrationConflicts.includes('email')&&<p id="register-email-error" className="mt-1 text-sm text-danger-600">Este e-mail já está cadastrado. Volte ao login para entrar ou recuperar a senha.</p>}
+      <label htmlFor="register-phone" className="mt-3 block text-xs font-bold text-mute">Celular (opcional)</label><input id="register-phone" value={registerPhone} onChange={(e) => {setRegisterPhone(e.target.value);setRegistrationConflicts(fields=>fields.filter(field=>field!=='phone'));}} className={`${inputClass()} mt-1`} inputMode="tel" autoComplete="tel" aria-invalid={registrationConflicts.includes('phone')} aria-describedby={registrationConflicts.includes('phone')?'register-phone-error':undefined}/>
+      {registrationConflicts.includes('phone')&&<p id="register-phone-error" className="mt-1 text-sm text-danger-600">Este celular já está cadastrado. Use outro celular ou deixe este campo vazio.</p>}
       <label className="mt-3 block text-xs font-bold text-mute">Crie uma senha</label>{passwordField('new-password')}
       <label htmlFor="register-password-confirmation" className="mt-3 block text-xs font-bold text-mute">Repita a senha</label><input id="register-password-confirmation" type={showPassword?'text':'password'} autoComplete="new-password" value={passwordConfirmation} onChange={e=>setPasswordConfirmation(e.target.value)} className={`${inputClass()} mt-1`}/>
       <p className="mt-3 text-xs text-mute">Enviaremos um código ao seu e-mail. Confirme-o antes de acessar o sistema.</p>
