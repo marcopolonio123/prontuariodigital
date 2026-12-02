@@ -1,0 +1,84 @@
+name: MyDoctor VPS CI
+
+on:
+  push:
+    branches: [homologacao, producao]
+  pull_request:
+    branches: [homologacao, producao]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run build:web
+      - run: npm --prefix server ci --ignore-scripts
+      - run: npm --prefix server run prisma:generate
+      - run: npm --prefix server run build
+
+  pricing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mydoctor_ci
+          POSTGRES_PASSWORD: isolated-ci-password
+          POSTGRES_DB: mydoctor_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mydoctor_ci -d mydoctor_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://mydoctor_ci:isolated-ci-password@127.0.0.1:5432/mydoctor_ci
+      JWT_SECRET: ci-only-mydoctor-vps-isolated-test-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Identify pricing test
+        id: pricing
+        shell: bash
+        run: |
+          if [ -f server/scripts/storage-plan-prices-smoke.mjs ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo 'Pricing test is not part of this revision.'
+          fi
+      - if: steps.pricing.outputs.available == 'true'
+        run: npm --prefix server ci --ignore-scripts
+      - if: steps.pricing.outputs.available == 'true'
+        run: npm --prefix server run prisma:generate
+      - if: steps.pricing.outputs.available == 'true'
+        run: server/node_modules/.bin/prisma db push --schema server/prisma/schema.prisma --skip-generate
+      - if: steps.pricing.outputs.available == 'true'
+        run: |
+          node server/scripts/apply-storage-prices.cjs
+          node server/scripts/apply-storage-prices.cjs
+          npm --prefix server run build
+          node server/scripts/storage-plan-prices-smoke.mjs
