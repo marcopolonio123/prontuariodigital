@@ -993,3 +993,19 @@ model AdminCatalogRevision {
 
   @@unique([entryId, version])
 }
+
+// Sandbox-only provider receipts. Not clinical prescriptions or proof of signature.
+// Patient-boundary and user FKs are managed by the additive migration.
+model MemedSandboxRecord {
+  id String @id
+  userId String
+  eventId String
+  patientId String
+  prescriptionId String
+  status String @default("provider_reported")
+  signatureStatus String @default("unverified")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId, prescriptionId])
+  @@index([eventId, userId])
+}
