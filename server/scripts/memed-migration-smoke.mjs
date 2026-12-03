@@ -1,0 +1,17 @@
+const {PGlite}=await import(process.env.PGLITE_MODULE ?? '@electric-sql/pglite');
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+await db.exec('CREATE TABLE "User"(id text primary key); CREATE TABLE "HealthEvent"(id text primary key,"patientId" text not null, UNIQUE(id,"patientId")); INSERT INTO "User" VALUES (\'doctor\'); INSERT INTO "HealthEvent" VALUES (\'encounter\',\'patient\');');
+const sql=await readFile(new URL('../prisma/migrations-managed/20261203-memed-sandbox.sql',import.meta.url),'utf8');
+await db.exec(sql);await db.exec(sql);
+const insert='INSERT INTO "MemedSandboxRecord"(id,"userId","eventId","patientId","prescriptionId") VALUES($1,$2,$3,$4,$5)';
+await db.query(insert,['one','doctor','encounter','patient','123']);
+await assert.rejects(db.query(insert,['two','doctor','encounter','wrong-patient','456']),e=>e.code==='23503');
+await assert.rejects(db.query(insert,['two','missing','encounter','patient','456']),e=>e.code==='23503');
+await assert.rejects(db.query(insert,['two','doctor','encounter','patient','123']),e=>e.code==='23505');
+await assert.rejects(db.query('UPDATE "MemedSandboxRecord" SET "signatureStatus"=\'valid\''),e=>e.code==='23514');
+await assert.rejects(db.query('UPDATE "MemedSandboxRecord" SET status=\'issued\''),e=>e.code==='23514');
+assert.equal((await db.query('SELECT count(*)::int AS n FROM "MemedSandboxRecord"')).rows[0].n,1);
+await db.exec('DELETE FROM "HealthEvent"');assert.equal((await db.query('SELECT count(*)::int AS n FROM "MemedSandboxRecord"')).rows[0].n,0);
+await db.close();console.log('Migration PostgreSQL/PGlite: idempotence, patient/user FKs, uniqueness, sandbox-only states and cascade passed.');

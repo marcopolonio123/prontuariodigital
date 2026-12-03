@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Memed — homologação MyDoctor</title></head>
+<body><p id="status" role="status">Preparando ambiente fictício de homologação...</p>
+<script>
+(() => {
+  'use strict';
+  const origin = location.origin, nonce = location.hash.slice(1);
+  if (window.parent === window || !/^[a-f0-9-]{36}$/.test(nonce)) return;
+  let initialized = false, ready = false;
+  function send(kind, details = {}) { parent.postMessage({ channel: 'mydoctor-memed', nonce, kind, ...details }, origin); }
+  const failure = () => { document.getElementById('status').textContent = 'Não foi possível abrir a Memed. Feche e tente novamente.'; send('error'); };
+  window.addEventListener('message', (event) => {
+    if (event.source !== parent || event.origin !== origin || event.data?.nonce !== nonce || event.data?.kind !== 'initialize' || initialized) return;
+    const session = event.data.session;
+    const expected = 'https://integrations.memed.com.br/modulos/plataforma.sinapse-prescricao/build/sinapse-prescricao.min.js';
+    if (session?.scriptUrl !== expected || typeof session.token !== 'string' || !session.patient?.idExterno) return failure();
+    initialized = true;
+    const timer = setTimeout(() => { if (!ready) failure(); }, 45000);
+    const script = document.createElement('script');
+    script.id = 'memed-prescricao-script'; script.src = expected; script.dataset.token = session.token;
+    script.onerror = failure;
+    script.onload = () => {
+      if (!window.MdSinapsePrescricao?.event || !window.MdHub) return failure();
+      let registered = false;
+      MdSinapsePrescricao.event.add('core:moduleInit', async (module) => {
+        if (module.name !== 'plataforma.prescricao' || registered) return;
+        registered = true;
+        // Capture only identifiers. Do not forward the clinical payload or signed flags.
+        MdHub.event.add('prescricaoImpressa', data => {
+          const id = data?.prescricao?.id ?? data?.id;
+          if (/^\d{1,20}$/.test(String(id))) send('emitted', { prescriptionId: String(id) }); else send('error');
+        });
+        MdHub.event.add('prescricaoExcluida', data => {
+          const id = typeof data === 'object' ? data?.id : data;
+          if (/^\d{1,20}$/.test(String(id))) send('deleted', { prescriptionId: String(id) }); else send('error');
+        });
+        try {
+          await MdHub.command.send('plataforma.prescricao', 'setWorkplace', { id: 'mydoctor-ficticio', nome: 'Consultorio Ficticio MyDoctor', endereco: 'Endereco ficticio - somente homologacao', cidade: 'Sao Paulo', uf: 'SP' });
+          await MdHub.command.send('plataforma.prescricao', 'setPaciente', session.patient);
+          ready = true; clearTimeout(timer);
+          document.getElementById('status').textContent = 'Homologação: utilize somente informações fictícias. Esta não é uma receita válida.';
+          const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Abrir prescrição fictícia na Memed';
+          button.onclick = async () => { try { await MdHub.command.send('plataforma.prescricao', 'setPaciente', session.patient); await MdHub.module.show('plataforma.prescricao'); } catch { failure(); } };
+          document.body.appendChild(button); send('ready');
+        } catch { failure(); }
+      });
+    };
+    document.head.appendChild(script);
+  });
+  send('loaded');
+})();
+</script></body></html>

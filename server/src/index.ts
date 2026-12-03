@@ -1,3 +1,4 @@
+import { memedRouter } from './memed.js';
 import adminInsightsRouter from './admin-insights.js';
 import passwordRecoveryRouter from './password-recovery.js';
 import storagePriceAdminRouter from './storage-plan-admin.js';
@@ -45,6 +46,7 @@ if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+app.use('/api/v1/professional/memed', memedRouter(prisma));
 app.use('/api/v1', passwordRecoveryRouter);
 app.use('/api/v1', alertsRouter);
 app.use('/api/v1', patientAgendaRouter);
