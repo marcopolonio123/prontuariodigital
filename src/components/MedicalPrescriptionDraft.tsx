@@ -37,6 +37,14 @@ export default function MedicalPrescriptionDraft({ patientName, profile, value, 
       <p className="text-sm text-ink">A emissão digital ainda não está disponível. Para medicamentos controlados, será necessário concluir a assinatura pessoal ICP-Brasil e a integração de receituário correspondente ao SNCR.</p>
       <button type="button" disabled aria-describedby={`${id}-pending`} className="rounded-lg bg-pine-900 px-3 py-2 text-sm font-bold text-white opacity-50">Emitir e assinar receita</button>
       <p id={`${id}-pending`} className="text-xs text-mute">Emissão indisponível neste ambiente. Nenhuma receita foi emitida ou assinada.</p>
+      <div className="space-y-2 border-t border-line pt-3">
+        <h6 className="text-sm font-bold text-ink">Entrega e conferência da receita</h6>
+        <p id={`${id}-delivery`} className="text-xs text-mute">Disponíveis após a emissão e a validação da assinatura. O download preservará o arquivo original assinado. A impressão será uma representação para conferência e não substituirá o original eletrônico.</p>
+        <div className="flex flex-wrap gap-2">
+          {['Baixar original assinado', 'Imprimir receita', 'Consultar receita'].map(label => <button key={label} type="button" disabled aria-describedby={`${id}-delivery`} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold opacity-50">{label}</button>)}
+        </div>
+        <p className="text-xs text-mute">Farmácias e drogarias poderão conferir a receita específica, sem acesso ao seu prontuário. O QR Code regulamentar direcionará à consulta no SNCR quando aplicável. Consultar, baixar ou imprimir não registra a dispensação.</p>
+      </div>
       <button type="button" onClick={() => setOpen(false)} className="block text-sm font-semibold text-moss-800 underline">Fechar preparação</button>
     </section>}
   </div>;
