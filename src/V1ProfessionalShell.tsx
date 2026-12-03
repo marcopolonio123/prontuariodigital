@@ -77,7 +77,7 @@ export default function V1ProfessionalShell() {
               {isAdminCatalog(view) ? <AdminCatalogPanel api={api} kind={adminCatalogs[view]}/>
                 : view === 'admin-prescription-providers' ? <AdminPrescriptionProviders api={api}/>
                 : view === 'admin-integrations' ? <AdminIntegrationsPanel api={api}/>
-                : view === 'admin-verification' ? <ProfessionalAdminPanel api={api}/>
+                : view === 'admin-verification' ? <ProfessionalAdminPanel api={api} onDecision={()=>setRecordRefresh(count=>count+1)}/>
                 : view === 'admin-tutorship' ? <TutorRequestsPanel api={api} admin/>
                 : view === 'admin-storage' ? <AdminStoragePlansPanel api={api}/>
                 : view === 'admin-accounts' ? <AdminAccountsPanel api={api}/>

@@ -175,11 +175,12 @@ export interface AdminCatalogPageV1 {items:Array<AdminCatalogEntryV1|AdminCatalo
 export type AdminCatalogInput = {name:string;internalCode:string;description:string};
 
 export interface AdminProfessionalV1 {
+  isOwnProfile?: boolean;
   id: string; name: string; email: string; profession: string; specialty: string | null;
   verificationStatus: string; active: boolean; updatedAt: string;
   registrations: Array<{ id: string; council: string; registration: string; region: string | null; status: string; rqe?:string|null; rqeSpecialty?:string|null; rqeVerifiedAt?:string|null }>;
   documents: VerificationDocumentV1[];
-  history: Array<{ id: string; decision: string; status: string; actorName: string; note: string; evidence: string | null; createdAt: string }>;
+  history: Array<{ selfReview?: boolean; id: string; decision: string; status: string; actorName: string; note: string; evidence: string | null; createdAt: string }>;
 }
 export interface UtilityLocation {status:string;latitude?:number;longitude?:number;accuracy?:number}
 export interface UtilityPhotoDiagnostic {width:number;height:number;brightness:number;sharpness:number}
@@ -279,7 +280,7 @@ export class MyDoctorV1Api {
     return this.req<AdminCatalogEntryV1>('/admin/catalogs/'+kind+'/'+encodeURIComponent(item.id)+(item.active?'':'/restore'),{method:item.active?'DELETE':'POST',body:JSON.stringify({expectedVersion:item.version})});
   }
   listAdminProfessionals() { return this.req<AdminProfessionalV1[]>('/admin/professionals'); }
-  decideProfessional(id: string, input: { decision: string; note: string; evidence: string; registrationId: string; checkedIdentityAndCouncil: boolean; checkedRqe?:boolean; expectedUpdatedAt: string }) {
+  decideProfessional(id: string, input: { decision: string; note: string; evidence: string; registrationId: string; checkedIdentityAndCouncil: boolean; confirmedSelfReview?:boolean; checkedRqe?:boolean; expectedUpdatedAt: string }) {
     return this.req<{ status: string }>(`/admin/professionals/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify(input) });
   }
   setToken(token: string) { this.token = token; publishV1SessionToken(token); }
