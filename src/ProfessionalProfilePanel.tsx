@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ProfessionalSignatureSetup from './components/ProfessionalSignatureSetup';
 import {
   type VerificationDocumentV1,
   type MyDoctorV1Api,
@@ -156,5 +157,6 @@ export default function ProfessionalProfilePanel({ api }: { api: MyDoctorV1Api }
         </div>
       </div>
     </section>
+    <ProfessionalSignatureSetup />
   </div>;
 }
