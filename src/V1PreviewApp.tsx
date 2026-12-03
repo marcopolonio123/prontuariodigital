@@ -152,9 +152,9 @@ export default function V1PreviewApp({ canAdmin = false, onNavigate, recordRefre
   const [canClinicar, setCanClinicar] = useState(false);
   useEffect(() => {
     let current = true; setCanClinicar(false);
-    if (token && user?.isHealthProfessional && (menuOpen || view === 'welcome')) api.getProfessionalProfile().then(profile => { if (current) setCanClinicar(Boolean(profile?.active && profile.verificationStatus === 'verified')); }).catch(() => {});
+    if (token && user?.isHealthProfessional) api.getProfessionalProfile().then(profile => { if (current) setCanClinicar(Boolean(profile?.active && profile.verificationStatus === 'verified')); }).catch(() => {});
     return () => { current = false; };
-  }, [api, token, user?.isHealthProfessional, menuOpen, view]);
+  }, [api, token, user?.isHealthProfessional, menuOpen, view, recordRefresh]);
 
   const [profileChosen,setProfileChosen]=useState(false);
   const [showRecordForm, setShowRecordForm] = useState(false);

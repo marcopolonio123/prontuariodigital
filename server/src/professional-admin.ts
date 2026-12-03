@@ -145,13 +145,15 @@ router.get('/admin/documents/:id/download', requireAdmin, (req: AdminRequest, re
 
 router.get('/admin/professionals', requireAdmin, async (req: AdminRequest, res: Response) => {
   try {
-    const professionals = await prisma.practitioner.findMany({ where: { userId: { not: req.actor!.id } }, orderBy: { updatedAt: 'desc' }, take: 200,
+    const professionals = await prisma.practitioner.findMany({ orderBy: { updatedAt: 'desc' }, take: 200,
       include: { user: { select: { email: true, identityDocument: { select: documentSelect } } }, registrations: { include: { authority: true } }, verificationDocuments: { select: documentSelect, orderBy: { createdAt: 'desc' } }, verificationDecisions: { orderBy: { createdAt: 'desc' }, take: 10 } } });
-    res.json(professionals.map(item => ({ id: item.id, name: item.name, email: item.user?.email, profession: item.profession, specialty: item.specialty,
+    const own = await prisma.practitioner.findUnique({ where: { userId: req.actor!.id }, include: { user: { select: { email: true, identityDocument: { select: documentSelect } } }, registrations: { include: { authority: true } }, verificationDocuments: { select: documentSelect, orderBy: { createdAt: 'desc' } }, verificationDecisions: { orderBy: { createdAt: 'desc' }, take: 10 } } });
+    const visible = own ? [own, ...professionals.filter(item => item.id !== own.id)] : professionals;
+    res.json(visible.map(item => ({ isOwnProfile: item.userId === req.actor!.id, id: item.id, name: item.name, email: item.user?.email, profession: item.profession, specialty: item.specialty,
       verificationStatus: item.verificationStatus, active: item.active, updatedAt: item.updatedAt.toISOString(),
       documents: [...item.verificationDocuments, ...(item.user?.identityDocument ? [{ ...item.user.identityDocument, id: 'account:' + item.user.identityDocument.id, kind: 'identity' }] : [])],
       registrations: item.registrations.map(reg => ({ id: reg.id, council: reg.authority.code, registration: reg.registration, region: reg.region, status: reg.status,rqe:reg.rqe,rqeSpecialty:reg.rqeSpecialty,rqeVerifiedAt:reg.rqeVerifiedAt?.toISOString()??null })),
-      history: item.verificationDecisions.map(decision => ({ id: decision.id, decision: decision.decision, status: decision.status, actorName: decision.actorName, note: decision.note, evidence: decision.evidence, createdAt: decision.createdAt.toISOString() })) })));
+      history: item.verificationDecisions.map(decision => ({ selfReview: !!item.userId && decision.actorUserId === item.userId, id: decision.id, decision: decision.decision, status: decision.status, actorName: decision.actorName, note: decision.note, evidence: decision.evidence, createdAt: decision.createdAt.toISOString() })) })));
   } catch { res.status(503).json({ error: 'A análise de profissionais está indisponível. Tente novamente.' }); }
 });
 router.post('/admin/professionals/:id/decision', requireAdmin, async (req: AdminRequest, res: Response) => {
@@ -169,7 +171,8 @@ router.post('/admin/professionals/:id/decision', requireAdmin, async (req: Admin
     const result = await prisma.$transaction(async tx => {
       const current = await tx.practitioner.findUnique({ where: { id: req.params.id }, include: { registrations: { include: { authority: true } } } });
       if (!current) throw new Error('NOT_FOUND');
-      if (current.userId === req.actor!.id) throw new Error('SELF_REVIEW');
+      const selfReview = current.userId === req.actor!.id;
+      if (selfReview && req.body?.confirmedSelfReview !== true) throw new Error('SELF_REVIEW_CONFIRMATION');
       if (current.updatedAt.toISOString() !== expectedUpdatedAt) throw new Error('STALE');
       const registration = current.registrations.find(reg => reg.id === req.body?.registrationId);
       if (decision === 'approve' && !registration) throw new Error('REGISTRATION');
@@ -180,20 +183,20 @@ router.post('/admin/professionals/:id/decision', requireAdmin, async (req: Admin
       const updated = await tx.practitioner.updateMany({ where: { id: current.id, updatedAt: current.updatedAt }, data: { verificationStatus: status, active: decision === 'approve', verifiedAt: decision === 'approve' ? now : null } });
       if (!updated.count) throw new Error('STALE');
       await tx.professionalRegistration.updateMany({ where: { practitionerId: current.id }, data: { status: decision === 'suspend' ? 'suspended' : 'unknown', verifiedAt: null,rqeVerifiedAt:null } });
-      if (decision === 'approve') await tx.professionalRegistration.update({ where: { id: registration!.id }, data: { status: 'active', verifiedAt: now, verificationSource: 'mydoctor_admin_manual',rqeVerifiedAt:confirmsRqe?now:null } });
+      if (decision === 'approve') await tx.professionalRegistration.update({ where: { id: registration!.id }, data: { status: 'active', verifiedAt: now, verificationSource: selfReview ? 'mydoctor_admin_manual_self_review' : 'mydoctor_admin_manual',rqeVerifiedAt:confirmsRqe?now:null } });
       // Revalidações exigem uma nova autorização do paciente; não reativar grants antigos.
       await tx.accessGrant.updateMany({ where: { practitionerId: current.id, revokedAt: null }, data: { revokedAt: now } });
       await tx.accessRequest.updateMany({ where: { practitionerId: current.id, status: { in: ['pending', 'approved'] } }, data: { status: 'revoked' } });
       await tx.professionalVerificationDecision.create({ data: { practitionerId: current.id, actorUserId: req.actor!.id, actorName: req.actor!.name,
         decision, previousStatus: current.verificationStatus, status, note, evidence: evidence || null,
-        registrationSnapshot: current.registrations.map(reg => ({ council: reg.authority.code, registration: reg.registration, region: reg.region, selected: reg.id === registration?.id,rqe:reg.rqe,rqeSpecialty:reg.rqeSpecialty,rqeConfirmed:confirmsRqe&&reg.id===registration?.id })) } });
-      return { status };
+        registrationSnapshot: current.registrations.map(reg => ({ selfReview, council: reg.authority.code, registration: reg.registration, region: reg.region, selected: reg.id === registration?.id,rqe:reg.rqe,rqeSpecialty:reg.rqeSpecialty,rqeConfirmed:confirmsRqe&&reg.id===registration?.id })) } });
+      return { status, selfReview };
     });
     res.json(result);
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
     if (code === 'NOT_FOUND') return res.status(404).json({ error: 'Profissional não encontrado.' });
-    if (code === 'SELF_REVIEW') return res.status(403).json({ error: 'Você não pode validar seu próprio perfil profissional.' });
+    if (code === 'SELF_REVIEW_CONFIRMATION') return res.status(400).json({ error: 'Confirme expressamente que está analisando seu próprio cadastro profissional.' });
     if (code === 'STALE') return res.status(409).json({ error: 'O cadastro mudou. Atualize a lista e revise os dados novamente.' });
     if (code === 'RQE') return res.status(400).json({error:'Confira o RQE da especialidade informada no registro CRM selecionado.'});
     if (code === 'REGISTRATION') return res.status(400).json({ error: 'Selecione o registro profissional conferido.' });

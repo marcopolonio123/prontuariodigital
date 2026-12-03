@@ -344,11 +344,13 @@ try {
   assert.equal((await call('/professional/profile', professional.token)).body.verificationStatus, 'rejected');
   process.env.MYDOCTOR_ADMIN_EMAILS = admin.email + ',' + professional.email;
   row = await reviewRow();
-  assert.equal((await call(path, professional.token, { ...input, expectedUpdatedAt: row.updatedAt })).status, 403, 'administrador aprovou próprio perfil');
-  row = await reviewRow(); assert.equal(row.history.length, 4);
+  assert.equal((await call(path, professional.token, { ...input, expectedUpdatedAt: row.updatedAt })).status, 400, 'Autovalidação sem confirmação foi permitida');
+  const ownList=await call('/admin/professionals',professional.token);assert.equal(ownList.body.find(item=>item.id===row.id)?.isOwnProfile,true);
+  assert.equal((await call(path, professional.token, { ...input, confirmedSelfReview:true, expectedUpdatedAt: row.updatedAt })).status,200,'Administrador não conseguiu registrar análise explícita do próprio perfil');
+  row = await reviewRow(); assert.equal(row.history.length, 5);
   process.env.MYDOCTOR_ADMIN_EMAILS = '';
   assert.equal((await call('/admin/professionals', admin.token)).status, 403, 'remoção de administração não surtiu efeito');
-  console.log('✅ Administração: autorização, aprovação manual, rejeição, suspensão/revogação, auditoria, concorrência e bloqueio de autovalidação OK.');
+  console.log('✅ Administração: autorização, aprovação manual, rejeição, suspensão/revogação, auditoria, concorrência e autovalidação explícita auditada OK.');
   await db.healthEvent.createMany({ data: Array.from({length:205},(_,index)=>({patientId:patient.patientId,type:'consultation',title:'Arquivo histórico '+index,status:'final',occurredAt:new Date('2001-01-01T12:00:00Z'),payload:{}})) });
   const fullHistory = await call('/patients/' + patient.patientId + '/events', patient.token);
   assert.equal(fullHistory.status,200);
