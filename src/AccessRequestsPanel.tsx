@@ -19,9 +19,9 @@ function ProfessionalIdentity({ item, compact = false }: { item: IncomingAccessR
   </div>;
 }
 function SectionPicker({ value, onChange, disabled }: { value: string[]; onChange: (next: string[]) => void; disabled: boolean }) {
-  return <fieldset disabled={disabled} className="mt-3 rounded-lg border border-line p-3"><legend className="px-1 text-sm font-bold">Seções que o profissional pode consultar</legend>
-    <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={value.length === ALL_ACCESS_SECTIONS.length} onChange={e => onChange(e.target.checked ? [...ALL_ACCESS_SECTIONS] : [])} className="h-4 w-4 shrink-0" />Permitir todas as seções</label>
-    <div className="mt-3 grid gap-3 sm:grid-cols-2">{ACCESS_SECTIONS.map(([key,label]) => <label key={key} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={value.includes(key)} onChange={e => onChange(e.target.checked ? [...value,key] : value.filter(s => s !== key))} className="mt-0.5 h-4 w-4 shrink-0" />{label}</label>)}</div>
+  return <fieldset disabled={disabled} className="access-section-picker mt-3 rounded-lg border border-line p-3"><legend className="px-1 text-sm font-bold">Seções que o profissional pode consultar</legend>
+    <label className="access-section-option flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={value.length === ALL_ACCESS_SECTIONS.length} onChange={e => onChange(e.target.checked ? [...ALL_ACCESS_SECTIONS] : [])} className="h-4 w-4 shrink-0" /><span>Permitir todas as seções</span></label>
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">{ACCESS_SECTIONS.map(([key,label]) => <label key={key} className="access-section-option flex items-start gap-2 text-sm"><input type="checkbox" checked={value.includes(key)} onChange={e => onChange(e.target.checked ? [...value,key] : value.filter(s => s !== key))} className="mt-0.5 h-4 w-4 shrink-0" /><span>{label}</span></label>)}</div>
     <p className="mt-3 text-xs text-mute">Anexos exigem também a liberação da seção em que foram registrados. Esta escolha controla a consulta; o profissional pode registrar e enviar seu próprio atendimento para sua aprovação.</p>
   </fieldset>;
 }
