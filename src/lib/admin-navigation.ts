@@ -8,6 +8,7 @@ export const adminCatalogs = {
 } as const satisfies Record<string, AdminCatalogKind>;
 
 export const adminDestinations = {
+  'admin-prescription-providers': 'Provedores de receitas',
   'admin-insurers': 'Administradoras de saúde',
   'admin-medications': 'Medicamentos',
   'admin-professionals': 'Profissionais',

@@ -21,6 +21,10 @@ O script é inserido uma vez no documento da sessão; listeners de emissão/excl
 - Registros de teste não se tornam HealthEvent/ClinicalDocument clínicos, não aparecem para farmácias e não geram cota de armazenamento.
 - Impressão/exportação e conexão de certificado de produção continuam bloqueadas no MyDoctor. A saída do próprio sandbox Memed é para teste; não é receita válida. Integração mobile/webview e responsividade do módulo precisam de teste operacional.
 
+## Controle administrativo
+
+A abertura de novas sessões também depende de Configurações -> Provedores de receitas. Aplicar a migração e configurar conforme [prescription-provider-settings.md](./prescription-provider-settings.md). O controle global começa desligado e não pode ser contornado chamando a rota Memed diretamente.
+
 ## Instalação apenas na homologação
 
 1. Backup antes de migrar. Instalar as dependências do servidor pelo lockfile, gerar Prisma e compilar.

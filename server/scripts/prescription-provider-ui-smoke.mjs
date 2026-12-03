@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+const {JSDOM}=await import(process.env.JSDOM_MODULE??'jsdom');
+const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://mydoctor.test'});
+global.window=dom.window;global.document=dom.window.document;global.HTMLElement=dom.window.HTMLElement;
+Object.defineProperty(global,'navigator',{value:dom.window.navigator,configurable:true});global.IS_REACT_ACT_ENVIRONMENT=true;
+const require=createRequire(new URL('../../package.json',import.meta.url));
+const React=require('react'),{createRoot}=require('react-dom/client');const act=React.act??require('react-dom/test-utils').act;
+const bundled=await build({stdin:{contents:"export {default as Panel} from './src/components/AdminPrescriptionProviders';export {default as Navigation} from './src/components/DashboardNavigation';",resolveDir:fileURLToPath(new URL('../../',import.meta.url)),loader:'tsx'},bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom','react-dom/*','react/jsx-runtime']});
+const module={exports:{}};new Function('require','module','exports',bundled.outputFiles[0].text)(require,module,module.exports);
+const {Panel,Navigation}=module.exports;
+const root=createRoot(document.getElementById('root'));
+let state={version:1,enabled:false,automaticFailover:false,providers:[{id:'memed',enabled:true,priority:1},{id:'prescreve',enabled:false,priority:2},{id:'prescri',enabled:false,priority:3}],selectedProvider:null,capabilities:[{id:'memed',name:'Memed',implemented:true,configured:false,reason:'Sem configuração'},{id:'prescreve',name:'Prescreve',implemented:false,configured:false,reason:'Integração pendente'},{id:'prescri',name:'Prescri',implemented:false,configured:false,reason:'Integração pendente'}]},writes=[];
+const api={getPrescriptionProviders:async()=>structuredClone(state),getPrescriptionProviderHistory:async()=>[],savePrescriptionProviders:async value=>{writes.push(structuredClone(value));state={...value,version:value.version+1};return structuredClone(state)}};
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+try{
+ const props={current:'record',onSelect:()=>{},onLogout:()=>{},isProfessional:false,canPractice:false,canAdmin:false};
+ await act(async()=>{root.render(React.createElement(Navigation,props));await tick()});assert.ok(!document.body.textContent.includes('Provedores de receitas'));
+ await act(async()=>{root.render(React.createElement(Navigation,{...props,canAdmin:true}));await tick()});
+ const navItems=[...document.querySelectorAll('button')].filter(b=>b.textContent==='Provedores de receitas');assert.equal(navItems.length,1);assert.ok(navItems[0].closest('[aria-label="Menu configurações"]'));
+ await act(async()=>{root.render(React.createElement(Panel,{api}));await tick()});
+ assert.ok(document.body.textContent.includes('integração pendente'));
+ await act(async()=>{document.querySelector('input[type=checkbox]').click();await tick()});
+ const prescreve=[...document.querySelectorAll('ol li')].find(li=>li.textContent.includes('Prescreve'));
+ await act(async()=>{prescreve.querySelector('input').click();await tick()});
+ await act(async()=>{document.querySelector('[aria-label="Priorizar Prescreve"]').click();await tick()});
+ assert.ok(document.querySelector('ol li').textContent.includes('1º · Prescreve'));
+ await act(async()=>{[...document.querySelectorAll('button')].find(b=>b.textContent==='Salvar configuração').click();await tick()});
+ assert.equal(writes.length,1);assert.equal(writes[0].enabled,true);assert.equal(writes[0].providers[0].id,'prescreve');assert.equal(writes[0].providers[0].enabled,true);assert.equal(writes[0].version,1);
+ assert.ok(document.body.textContent.includes('Configuração salva.'));assert.ok([...document.querySelectorAll('button')].find(b=>b.textContent==='Salvar configuração').disabled);
+ console.log('Provider UI: admin-only Settings entry, on/off, priority ordering, explicit pending integration and save state passed.');
+}finally{await act(async()=>root.unmount());dom.window.close()}

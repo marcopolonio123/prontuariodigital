@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 export class MemedError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public unavailableBeforeSession = false) { super(message); }
 }
 export const MEMED_SCRIPT = 'https://integrations.memed.com.br/modulos/plataforma.sinapse-prescricao/build/sinapse-prescricao.min.js';
 const API = 'https://integrations.api.memed.com.br/v1';
@@ -43,9 +43,9 @@ export function createMemedClient(config: ReturnType<typeof memedConfig>, reques
     if (!token) { url.searchParams.set('api-key', config.key); url.searchParams.set('secret-key', config.secret); }
     let response: globalThis.Response;
     try { response = await request(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(15000), headers: { Accept: 'application/vnd.api+json', 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } }); }
-    catch { throw new MemedError(502, 'Não foi possível conectar à Memed. Tente novamente mais tarde.'); }
+    catch { throw new MemedError(502, 'Não foi possível conectar à Memed. Tente novamente mais tarde.', true); }
     if (response.status === 404) return null;
-    if (!response.ok) throw new MemedError(502, 'A Memed não concluiu a solicitação. Confira a configuração e os dados de teste.');
+    if (!response.ok) throw new MemedError(502, 'A Memed não concluiu a solicitação. Confira a configuração e os dados de teste.', response.status >= 500);
     // Limit untrusted responses and never surface upstream messages/URLs containing keys.
     const text = await response.text();
     if (text.length > 2_000_000) throw new MemedError(502, 'Resposta da Memed excedeu o limite.');
