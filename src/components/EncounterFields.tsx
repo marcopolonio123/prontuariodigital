@@ -15,7 +15,7 @@ export const ENCOUNTER_TYPES = [['consultation','Consulta'],['exam','Exame'],['h
 const narratives = [['symptoms','Sintomas / Queixa principal'],['diagnosis','Diagnóstico / Causa / Hipótese'],['exams','Exames'],['prescriptions','Receitas / Prescrições'],['notes','Observações']] as const;
 const input = 'mt-1 block w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal text-ink';
 /** Controlled fields only: each caller retains patient identity, permissions and save workflow. */
-export default function EncounterFields({ value, onChange, children, locations }: { value: EncounterFieldsValue; onChange: (value: EncounterFieldsValue) => void; children?: ReactNode; locations?: Array<{id:string;name:string;address?:string}> }) {
+export default function EncounterFields({ value, onChange, children, locations, prescriptionAction }: { value: EncounterFieldsValue; onChange: (value: EncounterFieldsValue) => void; children?: ReactNode; prescriptionAction?: ReactNode; locations?: Array<{id:string;name:string;address?:string}> }) {
   const [manualLocal,setManualLocal]=useState(false);
   const selectedLocal=locations?.find(item=>value.locationId ? item.id===value.locationId : item.name===value.organizationName);
   const showManual=manualLocal||!!value.organizationName&&!selectedLocal;
@@ -29,7 +29,7 @@ export default function EncounterFields({ value, onChange, children, locations }
       {!value.homeVisit&&!value.onlineVisit&&<><label className="min-w-0 text-xs font-bold text-mute">Local de atendimento<select aria-label="Local de atendimento" value={showManual?'other':selectedLocal?.id??''} onChange={e=>{const place=locations?.find(p=>p.id===e.target.value);setManualLocal(e.target.value==='other');onChange({...value,locationId:place?.id??'',organizationName:place?.name??''})}} className={input}><option value="">Selecione o local</option>{locations?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}<option value="other">Outros — informar local</option></select></label>{selectedLocal&&!showManual&&<div className="text-xs text-mute sm:col-span-2"><strong>{selectedLocal.name}</strong>{selectedLocal.address&&<p>{selectedLocal.address}</p>}</div>}{showManual&&<label className="min-w-0 text-xs font-bold text-mute sm:col-span-2">Descrição do local<input aria-label="Descrição do local" value={value.organizationName} onChange={e=>onChange({...value,organizationName:e.target.value,locationId:''})} className={input}/></label>}</>}
     </div>
     <label className="min-w-0 text-xs font-bold text-mute sm:col-span-2">Atendimento (descrição)<input value={value.title} onChange={e=>change('title',e.target.value)} className={input}/></label>
-    {narratives.map(([key,label])=><label key={key} className="min-w-0 text-xs font-bold text-mute sm:col-span-2">{label}<DictationTextarea rows={3} value={value[key]} onChange={next=>change(key,next)} className={input}/></label>)}
+    {narratives.map(([key,label])=><div key={key} className="min-w-0 sm:col-span-2"><label className="block text-xs font-bold text-mute">{label}<DictationTextarea rows={3} value={value[key]} onChange={next=>change(key,next)} className={input}/></label>{key==='prescriptions' && prescriptionAction}</div>)}
 
   </>;
 }
