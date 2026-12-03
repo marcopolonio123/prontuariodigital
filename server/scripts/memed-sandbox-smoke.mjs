@@ -19,8 +19,10 @@ assert.equal(externalId(config,'patient','p'),externalId(config,'patient','p'));
 assert.notEqual(externalId(config,'patient','p'),externalId(config,'patient','other'));
 
 let grant=true, medications=true, doctor=true, owner=true, locked=false, deleted=false, foreignPatient=false, foreignDoctor=false, revokeDuringIO=false, creates=0;
+let policyEnabled=true;
 const records=[];
 const db={
+  prescriptionProviderConfig:{findUnique:async()=>({version:1,enabled:policyEnabled,automaticFailover:false,providers:[{id:'memed',enabled:true,priority:1},{id:'prescreve',enabled:false,priority:2},{id:'prescri',enabled:false,priority:3}]})},
   practitioner:{findFirst:async()=>doctor?{id:'professional'}:null},
   healthEvent:{findFirst:async({where})=>owner&&where.authoredByUserId==='doctor'&&where.id==='event'?{id:'event',patientId:'patient',status:locked?'final':'draft'}:null},
   accessGrant:{findFirst:async()=>grant?{scope:{version:2,sections:medications?['record','medications']:['record']}}:null},
@@ -62,6 +64,7 @@ try {
   grant=false;assert.equal((await call('/consultations/event/session',{acknowledgedSandbox:true})).status,403);grant=true;
   medications=false;assert.equal((await call('/consultations/event/session',{acknowledgedSandbox:true})).status,403);medications=true;
   assert.equal((await call('/consultations/event/session',{})).status,400);
+  policyEnabled=false;assert.equal((await call('/status')).body.enabled,false);assert.equal((await call('/consultations/event/session',{acknowledgedSandbox:true})).status,503);assert.equal(creates,0);policyEnabled=true;
   const session=await call('/consultations/event/session',{acknowledgedSandbox:true});assert.equal(session.status,200);assert.equal(creates,1);
   assert.ok(!JSON.stringify(session.body).includes('test-secret'));assert.equal(session.body.patient.nome,'Paciente Ficticio MyDoctor');
   assert.equal((await call('/consultations/event/session',{acknowledgedSandbox:true})).status,429);
@@ -70,8 +73,10 @@ try {
   foreignPatient=true;assert.equal((await call('/consultations/event/events',event)).status,409);foreignPatient=false;
   foreignDoctor=true;assert.equal((await call('/consultations/event/events',event)).status,409);foreignDoctor=false;
   revokeDuringIO=true;assert.equal((await call('/consultations/event/events',event)).status,403);assert.equal(records.length,0);revokeDuringIO=false;grant=true;
+  policyEnabled=false;
   assert.equal((await call('/consultations/event/events',event)).status,200);
-  assert.equal((await call('/consultations/event/events',event)).status,200);assert.equal(records.length,1);
+  assert.equal((await call('/consultations/event/events',event)).status,200);
+  policyEnabled=true;assert.equal(records.length,1);
   assert.equal(records[0].signatureStatus,'unverified','Provider signed flag must not become validated signature');
   assert.equal((await call('/consultations/event/events',{...event,kind:'deleted'})).status,409);
   deleted=true;assert.equal((await call('/consultations/event/events',{...event,kind:'deleted'})).status,200);assert.equal(records[0].status,'deleted');

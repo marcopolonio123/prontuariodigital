@@ -1009,3 +1009,25 @@ model MemedSandboxRecord {
   @@unique([userId, prescriptionId])
   @@index([eventId, userId])
 }
+
+model PrescriptionProviderConfig {
+  id String @id
+  enabled Boolean @default(false)
+  automaticFailover Boolean @default(false)
+  providers Json
+  version Int @default(1)
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  revisions PrescriptionProviderRevision[]
+}
+model PrescriptionProviderRevision {
+  id String @id @default(uuid())
+  configId String
+  config PrescriptionProviderConfig @relation(fields:[configId],references:[id],onDelete:Restrict)
+  actorId String
+  actorName String
+  version Int
+  snapshot Json
+  createdAt DateTime @default(now())
+  @@unique([configId,version])
+}

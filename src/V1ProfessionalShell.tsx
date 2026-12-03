@@ -1,4 +1,5 @@
 import { adminCatalogs, adminDestinations, isAdminCatalog, isAdminDestination, type AdminDestination } from './lib/admin-navigation';
+import AdminPrescriptionProviders from './components/AdminPrescriptionProviders';
 import AdminCatalogPanel from './components/AdminCatalogPanel';
 import AdminIntegrationsPanel from './components/AdminIntegrationsPanel';
 import { AdminAccountsPanel, AdminHealthPanel, AdminStoragePlansPanel } from './components/AdminInsights';
@@ -74,6 +75,7 @@ export default function V1ProfessionalShell() {
           : view === 'utility' ? <PublicUtilityPanel key={token} api={api}/>
           : isAdminDestination(view) ? (canAdmin ? <div key={view}>
               {isAdminCatalog(view) ? <AdminCatalogPanel api={api} kind={adminCatalogs[view]}/>
+                : view === 'admin-prescription-providers' ? <AdminPrescriptionProviders api={api}/>
                 : view === 'admin-integrations' ? <AdminIntegrationsPanel api={api}/>
                 : view === 'admin-verification' ? <ProfessionalAdminPanel api={api}/>
                 : view === 'admin-tutorship' ? <TutorRequestsPanel api={api} admin/>

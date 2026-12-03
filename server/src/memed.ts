@@ -1,3 +1,4 @@
+import { loadProviderPolicy, openProviderSession, providerCapabilities, providerOrder, ProviderPolicyError, UnavailableBeforeSession } from './prescription-provider-policy.js';
 import { Router, type Request } from 'express';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
@@ -38,11 +39,15 @@ export function memedRouter(db: any, env = process.env, request: typeof fetch = 
   }
   const guard = (fn: (req: any, res: any) => Promise<any>) => async (req: any, res: any) => {
     try { await fn(req, res); }
-    catch (error) { res.status(error instanceof MemedError ? error.status : 503).json({ error: error instanceof MemedError ? error.message : 'Integração indisponível. Verifique a migração e tente novamente.' }); }
+    catch (error) { res.status(error instanceof MemedError || error instanceof ProviderPolicyError ? error.status : 503).json({ error: error instanceof MemedError || error instanceof ProviderPolicyError ? error.message : error instanceof UnavailableBeforeSession ? 'Não foi possível abrir o provedor. Tente novamente mais tarde.' : 'Integração indisponível. Verifique a migração e tente novamente.' }); }
   };
   router.get('/status', guard(async (_req, res) => {
-    try { memedConfig(env); res.json({ enabled: true, environment: 'sandbox', productionEnabled: false }); }
-    catch (error) { res.json({ enabled: false, environment: 'sandbox', productionEnabled: false, reason: error instanceof MemedError ? error.message : 'Configuração indisponível.' }); }
+    try {
+      const policy = await loadProviderPolicy(db);
+      const capabilities = providerCapabilities(env);
+      const selected = providerOrder(policy, { memed: { ready: capabilities.memed.configured, open: async():Promise<null>=>null } })[0];
+      res.json({ enabled: selected.id === 'memed', selectedProvider: selected.id, policyVersion: policy.version, environment: 'sandbox', productionEnabled: false });
+    } catch (error) { res.json({ enabled: false, environment: 'sandbox', productionEnabled: false, reason: error instanceof MemedError || error instanceof ProviderPolicyError ? error.message : 'Configuração de provedores indisponível. Execute a migração.' }); }
   }));
   router.get('/consultations/:id/records', guard(async (req, res) => {
     await encounter(req.userId, req.params.id, false);
@@ -53,18 +58,26 @@ export function memedRouter(db: any, env = process.env, request: typeof fetch = 
     const config = memedConfig(env);
     if (req.body?.acknowledgedSandbox !== true) throw new MemedError(400, 'Confirme o uso exclusivo de dados fictícios na homologação.');
     const event = await encounter(req.userId, req.params.id, true);
+    const policy = await loadProviderPolicy(db);
+    providerOrder(policy, { memed: { ready: true, open: async():Promise<null>=>null } });
     cleanup();
     if (pending.has(req.userId) || (limits.get(req.userId) ?? 0) > Date.now() - 10_000 || sessions.size >= 500) throw new MemedError(429, 'Aguarde alguns segundos antes de abrir outra sessão.');
     pending.add(req.userId); limits.set(req.userId, Date.now());
     try {
-      const doctor = await createMemedClient(config, request).doctor(req.userId);
-      // Recheck permissions after the external I/O.
+      const chosen = await openProviderSession(policy, { memed: { ready: true, open: async()=>{
+        try { return await createMemedClient(config, request).doctor(req.userId); }
+        catch (error) { if (error instanceof MemedError && error.unavailableBeforeSession) throw new UnavailableBeforeSession(); throw error; }
+      } } });
+      const doctor = chosen.value;
+      // Recheck permissions and policy after the external I/O, before handing out a session.
       await encounter(req.userId, event.id, true);
+      const currentPolicy = await loadProviderPolicy(db);
+      if (currentPolicy.version !== policy.version) throw new ProviderPolicyError(409, 'A configuração de provedores mudou. Abra novamente a prescrição.');
       for (const [id, session] of sessions) if (session.userId === req.userId) sessions.delete(id);
       const sessionId = randomUUID();
       const patient = sandboxPatient(config, event.patientId);
       sessions.set(sessionId, { userId: req.userId, eventId: event.id, patientId: event.patientId, doctorId: doctor.id, token: doctor.token, patientExternalId: patient.idExterno, expires: Date.now() + 30 * 60_000 });
-      res.json({ sessionId, token: doctor.token, scriptUrl: MEMED_SCRIPT, patient, environment: 'sandbox', expiresIn: 1800 });
+      res.json({ provider: chosen.provider, policyVersion: policy.version, sessionId, token: doctor.token, scriptUrl: MEMED_SCRIPT, patient, environment: 'sandbox', expiresIn: 1800 });
     } finally { pending.delete(req.userId); }
   }));
   router.delete('/consultations/:id/session/:sessionId', guard(async (req, res) => {

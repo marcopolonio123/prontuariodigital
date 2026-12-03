@@ -189,9 +189,17 @@ export interface PersonV1 {id?:string;name:string;cpf:string;birthDate:string;mo
 export interface PersonCandidate {id:string;name:string;record:string;document:string;hasTutor:boolean;archived:boolean;token:string;}
 export interface TutorRequestV1 {id:string;patientId:string;patientName:string;record:string;requesterName:string;requesterUserId:string;status:string;kind:string;reason:string;note:string;relationship:string;createdAt:string;canDecide:boolean;mine:boolean;documents:VerificationDocumentV1[];}
 export interface TutorHistoryV1 {id:string;action:string;at:string;actorName:string;oldTutorName:string;newTutorName:string;}
+export type PrescriptionProviderId = 'memed'|'prescreve'|'prescri';
+export interface PrescriptionProviderPolicy {version:number;enabled:boolean;automaticFailover:boolean;providers:Array<{id:PrescriptionProviderId;enabled:boolean;priority:number}>}
+export interface PrescriptionProviderSettings extends PrescriptionProviderPolicy {updatedAt:string;updatedBy:string|null;selectedProvider:PrescriptionProviderId|null;productionEnabled:boolean;capabilities:Array<{id:PrescriptionProviderId;name:string;implemented:boolean;configured:boolean;environment:string;reason:string}>}
+export interface PrescriptionProviderRevision {id:string;actorName:string;version:number;createdAt:string;snapshot:PrescriptionProviderPolicy}
 export interface MemedSandboxSession { sessionId: string; token: string; scriptUrl: string; patient: { idExterno: string; nome: string; sexo: string; cpf: string; data_nascimento: string }; environment: 'sandbox'; expiresIn: number; }
 export interface MemedSandboxRecord { id: string; prescriptionId: string; status: string; signatureStatus: string; createdAt: string; updatedAt: string; }
 export class MyDoctorV1Api {
+  getPrescriptionProviders(){return this.req<PrescriptionProviderSettings>('/admin/prescription-providers')}
+  savePrescriptionProviders(settings:PrescriptionProviderPolicy){return this.req<PrescriptionProviderSettings>('/admin/prescription-providers',{method:'PUT',body:JSON.stringify({version:settings.version,enabled:settings.enabled,automaticFailover:settings.automaticFailover,providers:settings.providers})})}
+  getPrescriptionProviderHistory(){return this.req<PrescriptionProviderRevision[]>('/admin/prescription-providers/history')}
+
   getMemedStatus() { return this.req<{enabled:boolean;environment:string;productionEnabled:boolean;reason?:string}>('/professional/memed/status'); }
   startMemedSession(eventId:string) { return this.req<MemedSandboxSession>('/professional/memed/consultations/'+encodeURIComponent(eventId)+'/session', {method:'POST',body:JSON.stringify({acknowledgedSandbox:true})}); }
   stopMemedSession(eventId:string,sessionId:string) { return this.req('/professional/memed/consultations/'+encodeURIComponent(eventId)+'/session/'+encodeURIComponent(sessionId),{method:'DELETE'}); }
