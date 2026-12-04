@@ -191,3 +191,14 @@ export async function sendLoginVerificationEmail(params: {
   await sendWithHostingerFallback(message);
 }
 
+
+/** Operational notices contain no patient or credential data. */
+export async function sendOperationalNotice(params: { to: string; subject: string; text: string }) {
+  if (!/^\S+@\S+\.\S+$/.test(params.to)) throw new Error('Destinatário operacional inválido.');
+  if (!medicationEmailConfigured()) throw new Error('Serviço de e-mail não configurado.');
+  const from = process.env.RESEND_FROM?.trim() || process.env.MAIL_FROM?.trim() || `MyDoctor <${process.env.SMTP_USER?.trim()}>`;
+  const message: EmailMessage = { from, ...params, html: `<div style="font-family:Arial,sans-serif;white-space:pre-line">${escapeHtml(params.text)}</div>`, category: 'reference_refresh' };
+  const key = process.env.RESEND_API_KEY?.trim();
+  if (key) await sendWithResend(key, message);
+  else await sendWithHostingerFallback(message);
+}

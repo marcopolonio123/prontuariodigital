@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { referenceDataFile } from './reference-data.js';
 import { gunzipSync } from 'node:zlib';
 
 const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -17,11 +17,13 @@ interface Edition {
   counts: Map<string, number>;
 }
 let current: Edition | undefined;
+let loadedPath = '';
 
 function load() {
-  if (current) return current;
+  const path = referenceDataFile('pharmacy-popular.json.gz');
+  if (current && loadedPath === path) return current;
   const { edition, cmedEdition, items } = JSON.parse(gunzipSync(readFileSync(
-    join(__dirname, '../data/pharmacy-popular.json.gz'),
+    path,
   ), { maxOutputLength: 1024 * 1024 }).toString('utf8'));
   const date = /^\d{4}-\d\d-\d\d$/;
   if (!date.test(edition) || !date.test(cmedEdition) || !Array.isArray(items) || !items.length || items.length > 10000) {
@@ -41,6 +43,7 @@ function load() {
     rows.push({ result: { ean, product, registration, brand, presentation },
       search: normalize([product, brand, presentation, registration, ean].filter(Boolean).join(' ')) });
   }
+  loadedPath = path;
   return current = { edition, cmedEdition, rows, counts };
 }
 
