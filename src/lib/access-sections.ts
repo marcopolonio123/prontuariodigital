@@ -6,7 +6,6 @@ export const ACCESS_SECTIONS = [
   ['diary', 'Diário de saúde'],
   ['vitals', 'Sinais vitais'],
   ['documents', 'Documentos e anexos'],
-  ['insurance', 'Convênios'],
 ] as const;
 export const ALL_ACCESS_SECTIONS: string[] = ACCESS_SECTIONS.map(([key]) => key);
 export const sectionLabels = (sections: string[]) => ACCESS_SECTIONS.filter(([key]) => sections.includes(key)).map(([, label]) => label).join(' · ');

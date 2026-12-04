@@ -13,6 +13,13 @@ assert.equal(canReadEvent(explicitScope(['medications']), 'prescription'), true)
 assert.equal(canReadEvent(explicitScope(['documents']), 'consultation'), false);
 assert.equal(canReadEvent(explicitScope(['record']), 'unknown'), false);
 assert.deepEqual(scopedRecord({allergies:['private'],medications:['allowed']},explicitScope(['medications'])), {medications:['allowed']});
+assert.equal(ACCESS_SECTIONS.includes('insurance'), false);
+assert.equal(validateSections(['insurance']), null);
+for (const scope of [null, ['insurance','record'], {version:2,sections:['insurance','record']}, {version:2,sections:['insurance']}]) {
+ assert.equal(canReadEvent(scope,'insurance'), false);
+ assert.equal(grantedSections(scope).includes('insurance'), false);
+}
+assert.deepEqual(grantedSections({version:2,sections:['insurance','record']}), ['record']);
 assert.ok(grantedSections(['record','documents','vitals','insurance']).includes('diary'), 'Legacy grant compatibility');
 
 // Integration tests run only against the disposable CI database.
