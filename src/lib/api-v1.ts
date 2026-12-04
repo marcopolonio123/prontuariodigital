@@ -50,6 +50,9 @@ export interface UpsertProfessionalProfileInput { rqe?:string; profession: strin
 
 export interface PatientLookupV1 { patientId: string; name: string; }
 export interface ProfessionalAccessRequestV1 {
+  patientRecord?: string;
+  patientBirthDate?: string | null;
+  patientMotherName?: string | null;
   id: string;
   patientId: string;
   patientName: string;
