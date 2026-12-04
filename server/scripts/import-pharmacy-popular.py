@@ -17,6 +17,7 @@ p.add_argument('pfpb_pdf', type=Path)
 p.add_argument('pfpb_edition', type=date.fromisoformat)
 p.add_argument('cmed_xlsx', type=Path)
 p.add_argument('cmed_edition', type=date.fromisoformat)
+p.add_argument('--anvisa', type=Path, default=SERVER / 'data' / 'anvisa-medications.json.gz')
 p.add_argument('--out', type=Path, default=SERVER / 'data' / 'pharmacy-popular.json.gz')
 args = p.parse_args()
 
@@ -81,7 +82,7 @@ for row in sheet:
             cmed[ean].add((registration, product, presentation))
 workbook.close()
 
-anvisa_path = SERVER / 'data' / 'anvisa-medications.json.gz'
+anvisa_path = args.anvisa
 anvisa = json.loads(gzip.decompress(anvisa_path.read_bytes()))
 active = {registration for registration, *_ in anvisa['items']}
 rows = []

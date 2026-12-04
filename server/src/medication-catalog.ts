@@ -1,6 +1,6 @@
 import {listPharmacyPopular,pharmacyPopularCoverage,pharmacyPopularProductCounts} from './pharmacy-popular.js';
 import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {referenceDataFile} from './reference-data.js';
 import {gunzipSync} from 'node:zlib';
 
 export class CatalogError extends Error {
@@ -9,17 +9,20 @@ export class CatalogError extends Error {
 const normalize = (s:string) => s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 type Item = {registration:string;name:string;ingredient:string;pharmacyPopularEans?:number};
 const resultItem = ({registration,name,ingredient}:Item):Item => ({registration,name,ingredient,pharmacyPopularEans:pharmacyPopularCoverage(registration)});
+let loadedPath = '';
 let catalog: {importedOn:string;items:Map<string, Item & {search:string}>} | undefined;
 function load() {
-  if(catalog)return catalog;
+  const path = referenceDataFile('anvisa-medications.json.gz');
+  if(catalog && loadedPath === path)return catalog;
   try {
-    const source = JSON.parse(gunzipSync(readFileSync(join(__dirname,'../data/anvisa-medications.json.gz')),{maxOutputLength:8*1024*1024}).toString('utf8'));
+    const source = JSON.parse(gunzipSync(readFileSync(path),{maxOutputLength:8*1024*1024}).toString('utf8'));
     if(!/^\d{4}-\d\d-\d\d$/.test(source.importedOn)||!Array.isArray(source.items)||source.items.length>50000)throw Error();
     const items = new Map<string,Item & {search:string}>();
     for(const [registration,name,ingredient] of source.items) {
       if(!/^\d{9}$/.test(registration)||typeof name!=='string'||!name||name.length>150||typeof ingredient!=='string'||items.has(registration))throw Error();
       items.set(registration,{registration,name,ingredient,search:normalize(name+' '+ingredient)});
     }
+    loadedPath=path;
     return catalog={importedOn:source.importedOn,items};
   } catch { throw new CatalogError(503,'O catálogo de medicamentos está indisponível. Você pode preencher a agenda manualmente.'); }
 }
