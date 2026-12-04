@@ -1,5 +1,5 @@
 // Versioned scopes distinguish an explicit patient choice from historical grants.
-export const ACCESS_SECTIONS = ['record', 'allergies', 'family_history', 'medications', 'diary', 'vitals', 'documents', 'insurance'] as const;
+export const ACCESS_SECTIONS = ['record', 'allergies', 'family_history', 'medications', 'diary', 'vitals', 'documents'] as const;
 export type AccessSection = typeof ACCESS_SECTIONS[number];
 export function validateSections(value: unknown): AccessSection[] | null {
   if (!Array.isArray(value) || !value.length || value.length > ACCESS_SECTIONS.length || value.some(v => typeof v !== 'string' || !ACCESS_SECTIONS.includes(v as AccessSection))) return null;
@@ -8,7 +8,8 @@ export function validateSections(value: unknown): AccessSection[] | null {
 export function grantedSections(scope: unknown): AccessSection[] {
   if (scope && typeof scope === 'object' && !Array.isArray(scope)) {
     const data = scope as { version?: unknown; sections?: unknown };
-    return data.version === 2 ? validateSections(data.sections) ?? [] : [];
+    // Ignore retired insurance permission without invalidating other saved choices.
+    return data.version === 2 && Array.isArray(data.sections) ? validateSections(data.sections.filter(section => section !== 'insurance')) ?? [] : [];
   }
   // Existing null/array grants predate selection by section. Preserve their previous
   // access until the patient edits/revokes them; never expand explicit version 2.
@@ -23,7 +24,7 @@ export function eventSection(type: string): AccessSection | null {
   if (type === 'family_history') return 'family_history';
   if (type === 'wellbeing_diary') return 'diary';
   if (type === 'vital') return 'vitals';
-  if (type === 'insurance') return 'insurance';
+  if (type === 'insurance') return null;
   if (type === 'prescription') return 'medications';
   return ['consultation', 'exam', 'hospitalization', 'procedure', 'therapy', 'vaccine', 'other'].includes(type) ? 'record' : null;
 }
