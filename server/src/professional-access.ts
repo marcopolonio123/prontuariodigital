@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import prisma from './db.js';
 import {managedPatientWhere,managesPatient,personalOwnerIds} from './patient-permissions.js';
 
+import { authorizedPatientIdentity } from './professional-patient-identity.js';
 import { ACCESS_SECTIONS, explicitScope, grantedSections, validateSections } from './access-scope.js';
 
 const router = Router();
@@ -58,7 +59,7 @@ router.get('/professional/access-requests', auth, staffContext, async (req: Auth
 
   const rows = await prisma.accessRequest.findMany({
     where: { requesterUserId: req.userId!, practitionerId: practitioner.id },
-    include: { patient: { select: { name: true } }, grant: { select: { id: true, validUntil: true, revokedAt: true, scope: true } } },
+    include: { patient: { select: { name: true, recordNumber: true, data: true, owner: { select: { accountData: true } } } }, grant: { select: { id: true, validUntil: true, revokedAt: true, scope: true } } },
     orderBy: { requestedAt: 'desc' },
     take: 50,
   });
@@ -67,6 +68,7 @@ router.get('/professional/access-requests', auth, staffContext, async (req: Auth
     id: row.id,
     patientId: row.patientId,
     patientName: row.patient.name,
+    ...authorizedPatientIdentity(row),
     status: row.status,
     requestedPermission: row.requestedPermission,
     requestedScope: row.requestedScope,

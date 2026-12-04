@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { authorizedPatientIdentity } from '../dist/professional-patient-identity.js';
+const now = Date.parse('2026-12-04T12:00:00Z');
+const row = { status: 'approved', grant: { revokedAt: null, validUntil: new Date(now + 60000) }, patient: { recordNumber: 123, data: { relationshipToOwner: 'self' }, owner: { accountData: { birthDate: '1988-04-17', motherName: 'Nome da mãe' } } } };
+assert.deepEqual(authorizedPatientIdentity(row, now), { patientRecord: '123', patientBirthDate: '1988-04-17', patientMotherName: 'Nome da mãe' });
+for (const invalid of [{ ...row, status: 'pending' }, { ...row, grant: null }, { ...row, grant: { ...row.grant, revokedAt: new Date(now) } }, { ...row, grant: { ...row.grant, validUntil: new Date(now) } }]) assert.deepEqual(authorizedPatientIdentity(invalid, now), {});
+const dependent = { ...row, patient: { ...row.patient, data: { relationshipToOwner: 'child', birthDate: '2015-01-02' } } };
+assert.deepEqual(authorizedPatientIdentity(dependent, now), { patientRecord: '123', patientBirthDate: '2015-01-02', patientMotherName: null });
+assert.equal(authorizedPatientIdentity({ ...row, patient: { ...row.patient, data: { relationshipToOwner: 'self', motherName: 'Mãe do paciente' } } }, now).patientMotherName, 'Mãe do paciente');
+console.log('Identificação: autorização ativa exigida; dados do paciente e dependente conferidos.');
